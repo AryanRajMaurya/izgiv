@@ -1,0 +1,19 @@
+# secrets and runtime state
+.env
+agent.db
+agent.db-journal
+agent.db-wal
+reports/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+*.swp

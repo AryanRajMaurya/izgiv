@@ -1,0 +1,104 @@
+"""Configuration: .env loading, provider registry, budgets."""
+import os
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENV_PATH = os.path.join(HERE, ".env")
+
+DEFAULTS = {
+    # channels
+    "UNIPILE_BASE": "https://api1.unipile.com:13111/api/v2",
+    "UNIPILE_KEY": "",
+    # models
+    "MODEL_PROVIDERS": "openai,anthropic,groq,deepseek,openrouter,hf,ollama,gemini,custom",
+    "MODEL_REPLY": "auto",
+    "MODEL_RESEARCH": "auto",
+    "CUSTOM_BASE": "", "CUSTOM_MODEL": "", "CUSTOM_KEY": "",
+    "LLM_PROVIDER": "anthropic",
+    "LLM_BASE": "https://api.anthropic.com/v1",
+    "LLM_MODEL": "claude-sonnet-4-5",
+    "LLM_KEY": "",
+    # budgets / guardrails
+    "MAX_STEPS": "8",
+    "MAX_SECONDS": "180",
+    "MAX_TOOL_CALLS": "16",
+    "MODEL_RETRIES": "2",
+    "RESULT_CHARS": "4000",
+    # behaviour
+    "AUTO_SEND": "0",
+    "FOLLOWUP_HOURS": "48",
+    "WEBHOOK_PORT": "8765",
+    "BIND": "127.0.0.1",
+    "LOG_LEVEL": "info",
+    "CHROME_BIN": "",
+    "CHROME_TIMEOUT": "40",
+    "FILE_ROOT": ".",
+    "MOCK": "0",
+}
+
+PROVIDERS = {
+    "anthropic": {"base": "https://api.anthropic.com/v1", "model": "claude-sonnet-4-5", "env": "ANTHROPIC_API_KEY", "kind": "anthropic"},
+    "openai": {"base": "https://api.openai.com/v1", "model": "gpt-4o-mini", "env": "OPENAI_API_KEY", "kind": "openai"},
+    "groq": {"base": "https://api.groq.com/openai/v1", "model": "llama-3.3-70b-versatile", "env": "GROQ_API_KEY", "kind": "openai"},
+    "deepseek": {"base": "https://api.deepseek.com/v1", "model": "deepseek-chat", "env": "DEEPSEEK_API_KEY", "kind": "openai"},
+    "openrouter": {"base": "https://openrouter.ai/api/v1", "model": "openai/gpt-4o-mini", "env": "OPENROUTER_API_KEY", "kind": "openai"},
+    "hf": {"base": "https://router.huggingface.co/v1", "model": "meta-llama/Llama-3.1-8B-Instruct", "env": "HF_TOKEN", "kind": "openai"},
+    "ollama": {"base": "http://127.0.0.1:11434/v1", "model": "llama3.2", "env": "", "kind": "openai"},
+    "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta", "model": "gemini-2.0-flash", "env": "GOOGLE_API_KEY", "kind": "gemini"},
+    "custom": {"base": "", "model": "", "env": "", "kind": "openai"},
+}
+
+
+def load():
+    cfg = dict(DEFAULTS)
+    if os.path.exists(ENV_PATH):
+        for raw in open(ENV_PATH):
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            cfg[k.strip()] = v.strip().strip('"').strip("'")
+    # explicit env wins (allows one-off overrides and tests)
+    known = set(cfg) | set(PROVIDERS)
+    known |= {n.upper() + s for n in PROVIDERS for s in ("_BASE", "_MODEL", "_KEY")}
+    for k in known:
+        if k in os.environ:
+            cfg[k] = os.environ[k]
+    # map conventional env vars (OPENAI_API_KEY ...) onto provider slots
+    for name, p in PROVIDERS.items():
+        env = p.get("env")
+        if env and os.environ.get(env):
+            cfg[name] = os.environ[env]
+    return cfg
+
+
+def provider(cfg, name):
+    """Resolve one provider preset with overrides applied."""
+    spec = PROVIDERS.get(name)
+    if not spec:
+        return None
+    p = dict(spec)
+    p["key"] = cfg.get(name.upper() + "_KEY") or cfg.get(name, "") or ""
+    p["base"] = cfg.get(name.upper() + "_BASE", p["base"])
+    p["model"] = cfg.get(name.upper() + "_MODEL", p["model"])
+    p["name"] = name
+    return p
+
+
+def chain(cfg, role="research"):
+    """Ordered provider list for a role. First that answers wins."""
+    preferred = cfg.get("MODEL_REPLY" if role == "reply" else "MODEL_RESEARCH", "auto")
+    order = [x.strip() for x in cfg["MODEL_PROVIDERS"].split(",") if x.strip()]
+    if cfg.get("LLM_KEY"):
+        return [{"kind": cfg["LLM_PROVIDER"].lower(), "base": cfg["LLM_BASE"],
+                 "model": cfg["LLM_MODEL"], "key": cfg["LLM_KEY"], "name": "fixed"}]
+    if preferred != "auto" and preferred in order:
+        order = [preferred] + [n for n in order if n != preferred]
+    out = []
+    for name in order:
+        p = provider(cfg, name)
+        if not p or not p["base"]:
+            continue
+        if not p["key"] and name not in ("ollama", "custom"):
+            continue
+        out.append(p)
+    return out

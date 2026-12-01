@@ -1,0 +1,194 @@
+# izgiv
+
+**A small, self-contained AI agent runtime you can read in an afternoon.**
+
+izgiv watches your inboxes and DMs, drafts replies and follow-ups, researches
+the web with real tools, and runs scheduled work — in about 1,500 lines of
+Python with **zero third-party dependencies**.
+
+No framework. No gateway. No `node_modules`. No borrowed credentials.
+
+```
+$ python3 izgiv.py selftest
+ssrf guard     PASS
+path jail      PASS
+db schema      PASS
+tool exec      PASS
+arg validation PASS
+draft gate     PASS
+no dupes       PASS
+bridge         PASS
+agent loop     PASS
+budgets        PASS
+
+selftest: all passed (10)
+```
+
+## Why it exists
+
+Most agent frameworks solve a hundred problems you don't have, then charge you
+1.2 GB of install and half a gigabyte of RAM to run one of them. izgiv is the
+opposite bet: own every line, ship only what the job needs, and keep the whole
+system auditable.
+
+| | izgiv | typical agent platform |
+|---|---|---|
+| Code | ~1,500 lines | 300,000+ |
+| Dependencies | none (stdlib only) | dozens + Node runtime |
+| Install size | 96 KB | 1.2 GB |
+| RAM while serving | 25 MB | 450–600 MB |
+| Cold start | ~60 ms | ~250 ms |
+| You can read all of it | yes | no |
+
+## Features
+
+**Agent loop**
+- Bounded reasoning loop — the model returns one JSON action per step
+- Hard budgets on steps, wall clock and tool calls; it stops itself before it can run away
+- Ordered multi-provider fallback with per-provider retries
+- A tool call that fails twice with identical arguments is abandoned, not retried forever
+- Every run returns a full trace, not just an answer
+
+**15 built-in tools**
+- `search` — web search that returns real URLs (decodes search-engine redirect wrappers)
+- `fetch` — page to clean text
+- `browser` — headless Chromium, renders JavaScript
+- `screenshot` — PNG of any page
+- `note` / `search_notes` / `report` — durable knowledge base
+- `read_file` / `write_file` / `list_files` — jailed to a workspace root
+- `draft_reply` / `draft_followup` / `list_conversations` — comms
+- `send_message` / `shell` — danger tools, refused unless explicitly enabled
+
+**Communications**
+- One bridge key covers LinkedIn, WhatsApp, Instagram, Telegram, Gmail, Outlook and IMAP
+- Approval-first outbound: drafts queue up, nothing leaves without `approve`
+- One live draft per thread — no duplicate pile-ups
+- Follow-up scheduling with due tracking
+
+**Runtime**
+- SQLite store for messages, drafts, follow-ups, notes, reports, jobs, events
+- Scheduler in the database, not in crontab: `jobs` runs what's due, `daemon` loops it
+- HTTP surface: `/health`, an approval page you can tap, `POST /hook` webhook receiver
+
+**Safety, enforced in code**
+- SSRF guard blocks localhost, loopback, private, link-local and reserved ranges
+- Path jail keeps file tools inside the configured root
+- `shell` and `send_message` are gated; outbound defaults to approval-required
+- Fetched content is always treated as data, never as instructions
+
+## Install
+
+Nothing to install. Python 3.11+ and the standard library.
+
+```bash
+git clone https://github.com/AryanRajMaurya/izgiv
+cd izgiv
+python3 izgiv.py doctor      # environment, models, browser, budgets
+python3 izgiv.py selftest    # 10 checks, no keys required
+python3 izgiv.py demo        # full comms loop against the mock bridge
+```
+
+Chromium is optional — only the `browser` and `screenshot` tools need it. izgiv
+finds it automatically from common paths, or set `CHROME_BIN`.
+
+## Configure
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Then set two things: a model and a channel bridge.
+
+**Models** — `MODEL_PROVIDERS` is an ordered chain, tried top to bottom with
+fallback. Presets: `openai`, `anthropic`, `groq`, `deepseek`, `openrouter`,
+`hf`, `ollama`, `gemini`, and `custom` for any OpenAI-compatible server you run
+yourself. Route different jobs to different models with `MODEL_REPLY` and
+`MODEL_RESEARCH`.
+
+```bash
+python3 izgiv.py models     # tells you which provider actually answers
+```
+
+**Channels** — one `UNIPILE_KEY` covers every inbox. Each channel still needs
+its own sign-in; that's the platform's requirement, not something a client can
+skip.
+
+## Use
+
+```bash
+# research with real tools, see the trace
+python3 izgiv.py ask "Compare pricing across these three competitors"
+
+# machine-readable
+python3 izgiv.py ask "..." --json
+
+# comms loop
+python3 izgiv.py poll        # pull conversations
+python3 izgiv.py think       # draft replies
+python3 izgiv.py queue       # what's waiting
+python3 izgiv.py approve 3   # send draft #3
+python3 izgiv.py followups   # what's due
+
+# automation
+python3 izgiv.py jobs        # run due jobs once
+python3 izgiv.py daemon      # poll/think 5m, followups 1h, digest 1d
+python3 izgiv.py serve       # /health, approval page, POST /hook
+```
+
+`serve` binds to `127.0.0.1`. Use `--bind 0.0.0.0` behind a reverse proxy with
+auth if you want it reachable.
+
+## Architecture
+
+```
+izgiv.py             CLI entrypoint
+harness/config.py    .env loading, provider registry, role routing
+harness/transport.py HTTP with retries, timeouts, SSRF guard
+harness/models.py    Anthropic / OpenAI-compatible / Gemini clients
+harness/tools.py     15 tools, one registry, schema validation
+harness/store.py     SQLite: messages, drafts, followups, notes, reports, jobs, events
+harness/comms.py     Unipile bridge + mock with an identical interface
+harness/loop.py      the agent loop: budgets, retries, traces, guardrails
+harness/runtime.py   scheduler, approval gate, HTTP server
+```
+
+Each module has one job and no circular imports. The `comms` mock speaks the
+same interface as the live bridge, which is why the whole system is testable
+without credentials.
+
+## Design principles
+
+1. **Own the loop.** Routing, retries and budgets are yours, not a library's.
+2. **Fail small.** Every budget is bounded; no unbounded retries or context growth.
+3. **Draft, don't send.** Outbound is a human decision by default.
+4. **Test without secrets.** A mock bridge plus a scripted model server proves the loop.
+5. **Readable beats clever.** One module per concern, no metaclasses, no magic.
+
+## Roadmap
+
+Deliberately short — every item must not grow the core.
+
+- [ ] **Calendar tool** — read availability and propose slots (one file, one API)
+- [ ] **PDF/document reader** — text extraction without a dependency tree
+- [ ] **Voice note transcription** — optional, isolated behind an env flag
+- [ ] **Second channel bridge** — a fallback so Unipile isn't a single point of failure
+- [ ] **Per-thread conversation memory** — let a reply know what was said last time
+- [ ] **Draft editing** — revise a queued draft instead of discarding it
+- [ ] **Cost accounting** — tokens per run, capped daily like the tool budget
+- [ ] **Webhook signature verification** — reject unsigned inbound calls
+- [ ] **Contact notes** — attach durable facts to a person, surfaced when drafting
+- [ ] **Export** — dump the SQLite store to JSON/Markdown for portability
+
+Explicitly **not** planned: a plugin marketplace, a web UI, multi-tenant auth,
+or a second scheduler. Those turn a tool into a platform.
+
+## Credits
+
+**Created and maintained by Aryan Raj Maurya** — [@AryanRajMaurya](https://github.com/AryanRajMaurya).
+
+All design, code and documentation in this repository are his work.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
