@@ -93,7 +93,7 @@ If that last command prints `I couldn't finish that. no model configured: set a 
 
 | Variable | Default | What it does / what breaks if wrong |
 |---|---|---|
-| `MODEL_PROVIDERS` | `openai,anthropic,groq,deepseek,openrouter,hf,ollama,gemini,custom` | Ordered fallback chain. Only entries with a key (or `ollama`/`custom`) survive filtering. A name not in this list is skipped even if its key is set. |
+| `MODEL_PROVIDERS` | `openai,anthropic,groq,deepseek,openrouter,hf,ollama,gemini,custom` | Ordered fallback chain. Entries without a key survive only if listed in `config.keyless()` (`ollama`, `lmstudio`, `llamacpp`, `opencode`, `custom`). A name not in this list is skipped even if its key is set. |
 | `MODEL_RESEARCH` | `auto` | Preferred provider for research/voice turns. Moves that name to the front of the chain. Set to a name absent from `MODEL_PROVIDERS` and it is ignored. |
 | `MODEL_REPLY` | `auto` | Same, for `think` (reply drafting). |
 | `CUSTOM_BASE` | empty | OpenAI-compatible base URL, must include the version segment (`.../v1`). Wrong value: 404 from `/chat/completions`. |
@@ -376,3 +376,60 @@ Not covered by either suite, and therefore unverified here: a real Gemini realti
 
 - **#12 hardlink jail escape.** `realpath` does not resolve hardlinks. Creating one needs write access the model does not have, so it is not reachable from a cold start; the real control is running the jail on its own filesystem.
 - **#15 `inspect()` is telemetry.** It is not a filter and is trivially evaded by paraphrase. That is deliberate — refusing on a regex would break ordinary speech and would not stop a determined attacker.
+
+## 10. Free model sources and failover
+
+`free-sources/` holds the catalog and the reasoning; `harness/cooldown.py` holds
+the runtime behaviour. Full detail in `free-sources/README.md`, summarised here.
+
+### What is actually free (measured 2026-12-06)
+
+- **Anonymous, no key** — `https://opencode.ai/inference/v1`. Listing 200 (110
+  models, 11 free). Inference returns `429 FreeUsageLimitError` from this
+  sandbox: it is an egress quota wall, not a dead model.
+- **Free tier with a key** — Gemini, OpenRouter, NVIDIA NIM, Cloudflare,
+  BytePlus, Kilo, Kimchi, Ollama Cloud, BazaarLink, OpenCode Zen. Account-scoped
+  quota, so unaffected by a walled IP. More dependable than the keyless lane.
+- **Local, no key, no network** — Ollama (`:11434`), LM Studio (`:1234`),
+  llama.cpp (`:8080`). No quota, but needs the weights.
+
+Inference on NVIDIA NIM needs a key (`401` without, `403` bogus) even though its
+model listing is public. Do not plan around a "keyless NVIDIA" path.
+
+### Refreshing the catalog
+
+```
+python3 free-sources/refresh.py            # rewrite free-models.json
+python3 free-sources/refresh.py --check     # report only, exit 1 on failure
+```
+
+Every hardcoded id list in the three upstream projects we extracted from had
+already rotted — two ids they called "statically verified" returned `404` and
+`410 end of life` against the live catalog. Do not hardcode ids; re-fetch.
+
+### Cooldowns
+
+A provider that fails with a quota or auth error is put on a cooldown rather
+than retried, so one walled lane does not tax every turn:
+
+- `quota` (429, quota, region block, `410` EOL) — 600 s
+- `auth` (401/403, bad key) — 600 s
+- `transient` (timeout, connection refused) — 30 s
+- success clears the entry immediately
+- if *every* candidate is cooling they are all still tried — refusing the turn
+  is worse than re-testing a wall
+
+Measured with a walled lane forced first in the chain: turn 1 costs 22.9 s (pays
+the 429, then falls through to a working provider); turns 2 and 3 cost 12.1 s
+and 7.9 s and never contact the walled lane at all. Without the cooldown every
+turn paid the detection cost.
+
+A chain in `.env`:
+
+```ini
+MODEL_PROVIDERS=custom,opencode,ollama
+```
+
+Keyed provider first, keyless second, local last. Putting the keyless lane last
+means a turn only reaches the wall after the dependable providers have already
+failed — which is exactly when trying it is worth the latency.

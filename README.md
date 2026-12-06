@@ -144,6 +144,7 @@ auth if you want it reachable.
 ```
 izgiv.py             CLI entrypoint
 harness/config.py    .env loading, provider registry, role routing
+harness/cooldown.py  provider cooldowns + failover ordering for free lanes
 harness/transport.py HTTP with retries, timeouts, SSRF guard
 harness/models.py    Anthropic / OpenAI-compatible / Gemini clients
 harness/tools.py     15 tools, one registry, schema validation
@@ -155,7 +156,7 @@ voice/policy.py      risk classes, tool allowlist, rate limiter, pending actions
 voice/prompts.py     server-owned prompt presets, hashed, never client-supplied
 voice/bridge.py      one voice turn: inspect -> govern -> loop -> speak
 voice/agent.py       LiveKit worker (Gemini 2.0 Live) over the same loop
-free-sources/        reference: keyless lane, free-tier keys, local servers
+free-sources/        free-model catalog + refresh script (data, not a harness)
 ```
 
 Each module has one job and no circular imports. The `comms` mock speaks the
@@ -187,11 +188,32 @@ what is and is not proven.
 
 ## Free model sources
 
-`free-sources/` is a standalone reference to model endpoints that cost nothing —
-the keyless lane, free-tier-with-a-key providers, and local servers — with a
-captured catalog in `free-sources/free-models.json`. It is data and docs only; it
-wires nothing into the runtime. Useful when a provider key runs out of credit and
-the `MODEL_PROVIDERS` chain needs somewhere to fall back to.
+`free-sources/` covers model endpoints that cost nothing, in three tiers that are
+not interchangeable: a keyless lane (`opencode.ai`), free-tier-with-a-key
+providers (Gemini, OpenRouter, NVIDIA NIM, Cloudflare, Kilo, …), and local
+servers (Ollama, LM Studio, llama.cpp).
+
+Two pieces, and only the second is code:
+
+- `free-models.json` — a catalog captured from the live endpoints, with the
+  eligibility rule stated so it can be re-derived. Refresh it with
+  `python3 free-sources/refresh.py`. Every hand-maintained id list in the
+  upstream projects this came from had already rotted: two ids they called
+  "statically verified" were `404` and `410 end of life` against the live
+  catalog. Do not hardcode model ids.
+- `harness/cooldown.py` — what the runtime does when a lane says no. A provider
+  that fails with a quota or auth error is cooled (600 s) instead of retried,
+  so one walled free lane does not tax every turn. Measured: with a walled lane
+  first in the chain, turn 1 pays 22.9 s and turns 2–3 drop to 12.1 s / 7.9 s
+  because the wall is never contacted again. If every candidate is cooling they
+  are all still tried — refusing the turn is worse than re-testing a wall.
+
+Measured caveats, stated because the upstream catalogues claimed otherwise:
+the keyless lane lists fine (200) but inference is `429 FreeUsageLimitError`
+from this sandbox — an egress quota wall, not a dead model; NVIDIA's listing is
+public but `/chat/completions` returns `401` without a key; and Cloudflare in
+front of `opencode.ai` rejects urllib's default User-Agent with `403 error code:
+1010`, so any new provider must send a browser UA (the transport already does).
 
 ## Design principles
 

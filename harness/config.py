@@ -43,6 +43,15 @@ PROVIDERS = {
     "openrouter": {"base": "https://openrouter.ai/api/v1", "model": "openai/gpt-4o-mini", "env": "OPENROUTER_API_KEY", "kind": "openai"},
     "hf": {"base": "https://router.huggingface.co/v1", "model": "meta-llama/Llama-3.1-8B-Instruct", "env": "HF_TOKEN", "kind": "openai"},
     "ollama": {"base": "http://127.0.0.1:11434/v1", "model": "llama3.2", "env": "", "kind": "openai"},
+    "lmstudio": {"base": "http://127.0.0.1:1234/v1", "model": "local-model", "env": "", "kind": "openai"},
+    "llamacpp": {"base": "http://127.0.0.1:8080/v1", "model": "local-model", "env": "", "kind": "openai"},
+    # Keyless lane: no credential at all. Availability is egress-dependent --
+    # a 429 from one IP is a quota wall, not a dead model. Listing is public.
+    "opencode": {"base": "https://opencode.ai/inference/v1", "model": "deepseek-v4.1-flash-free", "env": "", "kind": "openai"},
+    # Free-tier with a key (account-scoped quota, so independent of egress).
+    "nvidia_nim": {"base": "https://integrate.api.nvidia.com/v1", "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "env": "NVIDIA_NIM_API_KEY", "kind": "openai"},
+    "kilo": {"base": "https://ai-gateway.kilo.ai/api/v1", "model": "kilo-auto/free", "env": "KILO_API_KEY", "kind": "openai"},
+    "cloudflare": {"base": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", "model": "@cf/meta/llama-3.1-8b-instruct-fp8-fast", "env": "CLOUDFLARE_API_TOKEN", "kind": "openai"},
     "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta", "model": "gemini-2.0-flash", "env": "GOOGLE_API_KEY", "kind": "gemini"},
     "custom": {"base": "", "model": "", "env": "", "kind": "openai"},
 }
@@ -84,6 +93,16 @@ def provider(cfg, name):
     return p
 
 
+def keyless():
+    """Providers that need no credential, so the chain must not drop them.
+
+    Local servers and the keyless lane are real candidates even with no key
+    set. Keeping this as a list rather than inlining names in `chain()` means a
+    new keyless source cannot be forgotten here and silently disappear.
+    """
+    return ("ollama", "lmstudio", "llamacpp", "opencode", "custom")
+
+
 def chain(cfg, role="research"):
     """Ordered provider list for a role. First that answers wins."""
     preferred = cfg.get("MODEL_REPLY" if role == "reply" else "MODEL_RESEARCH", "auto")
@@ -100,7 +119,7 @@ def chain(cfg, role="research"):
         p = provider(cfg, name)
         if not p or not p["base"]:
             continue
-        if not p["key"] and name not in ("ollama", "custom"):
+        if not p["key"] and name not in keyless():
             continue
         out.append(p)
     return out

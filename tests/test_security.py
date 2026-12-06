@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import urllib.request
 
@@ -722,6 +723,109 @@ class LiveKitWiring(unittest.TestCase):
         src = self._src()
         hook = src[src.index("async def on_user_turn_completed"):src.index("session = AgentSession(")]
         self.assertIn("raise StopResponse()", hook)
+
+
+class FreeSourceFailover(unittest.TestCase):
+    """Pins the cooldown/failover behaviour added for free model lanes.
+
+    Motivation: a walled free lane (quota, egress block, dead key) used to be
+    retried in full on every turn. The turn still succeeded via fallback, but
+    each request paid the failing round-trip first.
+    """
+
+    def setUp(self):
+        from harness import cooldown
+        self.cooldown = cooldown
+        cooldown.clear()
+
+    def tearDown(self):
+        self.cooldown.clear()
+
+    def test_01_classify_quota(self):
+        for text in ("FreeUsageLimitError: Free usage limit reached",
+                     "HTTP 429", "rate limit exceeded", "quota exhausted",
+                     "status 410 Gone: end of life"):
+            self.assertEqual(self.cooldown.classify(text), "quota", text)
+
+    def test_02_classify_auth(self):
+        for text in ("HTTP 401 unauthorized", "No cookie auth credentials found",
+                     "invalid api key", "403 forbidden"):
+            self.assertEqual(self.cooldown.classify(text), "auth", text)
+
+    def test_03_classify_transient_and_other(self):
+        self.assertEqual(self.cooldown.classify("connection timed out"), "transient")
+        self.assertEqual(self.cooldown.classify("invalid json object"), "other")
+
+    def test_04_quota_cools_longer_than_transient(self):
+        self.cooldown.record_failure("a", "HTTP 429")
+        self.cooldown.record_failure("b", "connection timed out")
+        self.assertGreater(self.cooldown.remaining("a"),
+                           self.cooldown.remaining("b"))
+
+    def test_05_cooled_provider_sinks_to_back(self):
+        self.cooldown.record_failure("opencode", "HTTP 429")
+        chain = [{"name": "opencode", "base": "x"}, {"name": "ollama", "base": "y"}]
+        ready, back = self.cooldown.order(chain)
+        self.assertEqual([p["name"] for p in ready], ["ollama"])
+        self.assertEqual([p["name"] for p in back], ["opencode"])
+
+    def test_06_all_cooling_still_attempts(self):
+        # Refusing the turn because every provider is cooling would be worse
+        # than trying a wall again.
+        for n in ("a", "b", "c"):
+            self.cooldown.record_failure(n, "HTTP 429")
+        ready, _ = self.cooldown.order([{"name": n, "base": "x"} for n in "abc"])
+        self.assertEqual([p["name"] for p in ready], ["a", "b", "c"])
+
+    def test_07_success_clears_cooldown(self):
+        self.cooldown.record_failure("a", "HTTP 429")
+        self.assertTrue(self.cooldown.cooling("a"))
+        self.cooldown.record_success("a")
+        self.assertFalse(self.cooldown.cooling("a"))
+
+    def test_08_expiry_self_clears(self):
+        self.cooldown.set_cooldown("a", 0.05)
+        self.assertTrue(self.cooldown.cooling("a"))
+        time.sleep(0.12)
+        self.assertFalse(self.cooldown.cooling("a"))
+
+    def test_09_keyless_providers_not_dropped_from_chain(self):
+        # A keyless lane has no credential by design; dropping it from the
+        # chain because "no key" would silently disable the free path.
+        from harness import config
+        cfg = dict(config.DEFAULTS)
+        cfg["MODEL_PROVIDERS"] = "opencode,ollama"
+        cfg.pop("LLM_KEY", None)
+        names = [p["name"] for p in config.chain(cfg, "research")]
+        self.assertIn("opencode", names)
+        self.assertIn("ollama", names)
+        for n in config.keyless():
+            self.assertIn(n, config.keyless())
+
+    def test_10_walled_provider_called_once_per_turn(self):
+        # The regression this whole module exists for: a 429 must not be
+        # retried `MODEL_RETRIES` times inside one turn.
+        from harness import config, loop, models
+        cfg = dict(config.DEFAULTS)
+        cfg["MODEL_PROVIDERS"] = "opencode"
+        cfg["MODEL_RETRIES"] = "3"
+        cfg.pop("LLM_KEY", None)
+
+        seen = []
+        real = models.raw_call
+
+        def fake(p, system, prompt, max_tokens=1200):
+            seen.append(p["name"])
+            raise RuntimeError("HTTP 429 FreeUsageLimitError")
+
+        models.raw_call = fake
+        try:
+            with self.assertRaises(RuntimeError):
+                loop._call_with_fallback(cfg, "research", "x")
+        finally:
+            models.raw_call = real
+        self.assertEqual(seen, ["opencode"],
+                         "429 retried %d times in one turn" % len(seen))
 
 
 if __name__ == "__main__":

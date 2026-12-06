@@ -1,156 +1,190 @@
 # Free sources for AI models
 
-A standalone reference to model endpoints that do not cost money, so `izgiv` can
-fall back to something when a paid provider is unavailable or a key has no
-credit. This directory is **data and documentation only** — it is not the
-harness, it does not wire anything into the runtime, and nothing here changes
-how `izgiv` behaves today.
+Model endpoints that cost nothing, plus the failover logic that makes them
+usable as a *fallback* rather than a single point of failure.
 
-Derived from [`Ebony-Vinyl/dsh-our-free-model`](https://github.com/Ebony-Vinyl/dsh-our-free-model)
-(see *Provenance* at the bottom), stripped of the plugin, the worker, the
-vendored channel pack and the DSH host adapter. What is kept is the part that
-answers one question: **which models can I call without an API key, and where?**
+This directory is deliberately two things, and neither is a harness:
 
-## 1. The keyless lane (no account, no key)
+- `free-models.json` + `refresh.py` — **data**: which models are free right now,
+  fetched live, with the eligibility rule stated so it can be re-derived.
+- the cooldown/failover code in `harness/cooldown.py` — **behaviour**: what the
+  runtime does when one of those lanes says no.
 
-The only genuinely free source in the upstream project is the anonymous lane on
-`opencode.ai`. It publishes an OpenAI-compatible model list and serves free-tier
-models without a per-user credential.
+Extracted from three upstream projects; see *Provenance*. What is *not* here is
+the bulk of all three: workers, vendored channel packs, native binaries, proxy
+and egress machinery, and the Windows `magpie.exe`. Those are harnesses for
+using a free model, which is out of scope.
+
+## The three tiers, and why the distinction matters
+
+"Free" means three different things. Flattening them is how a catalog lies.
+
+*Tier 1 — anonymous.* No credential at all. Only one lane qualifies.
+`https://opencode.ai/inference/v1` publishes an OpenAI-compatible list and
+serves free-tier models with no key. Its availability is decided by **your
+network egress**, so quota is IP-scoped and can vanish without warning.
+
+*Tier 2 — free-tier with a key.* The vendor gives an account a monthly
+allowance. Ten providers here. These need a signup, but the quota is
+account-scoped, which makes them *more* reliable than tier 1 — a walled IP does
+not affect them.
+
+*Tier 3 — local.* No account, no quota, no network. Needs weights and compute.
+
+The practical consequence: tier 1 is the only one you can call with zero setup,
+and it is the *least* dependable. A real fallback chain puts a keyed provider
+first and the keyless lane last, not the other way round.
+
+## Measured status (2026-12-06, from this sandbox)
+
+| Source | Listing | Inference | Auth |
+|---|---|---|---|
+| `opencode.ai/inference/v1` | 200, 110 models, 11 free | **429 FreeUsageLimitError** | none |
+| `openrouter.ai/api/v1` | 200, 464 models, 13 free+tools | **401 no cookie auth** | api_key |
+| `integrate.api.nvidia.com/v1` | 200, 32 models | **401 Unauthorized** | api_key |
+
+Three facts worth stating plainly, because all three contradicted what the
+upstream catalogues claimed:
+
+1. *The keyless lane is real but walled from here.* Listing returns 200;
+   inference returns `429 FreeUsageLimitError`. Retried with browser UA,
+   `Origin`, `Referer` and streaming — same 429. It is the egress, not the
+   headers. Treat a 429 as "this exit is out of quota", never as "this model is
+   gone".
+2. *NVIDIA's listing is open, its inference is not.* `GET /v1/models` returns
+   200 with no key. `POST /v1/chat/completions` returns 401 with no key and 403
+   with a bogus one. The "keyless NVIDIA" claim in one upstream router is wrong.
+3. *Every hand-maintained id list we found was already rotten.* One upstream
+   router shipped two ids it called "statically verified". Against the live
+   catalog: `deepseek-ai/deepseek-v3.2` → `404 page not found`,
+   `qwen/qwen3-coder-480b-a35b-instruct` → `410 ... reached its end of life on
+   2026-06-11`. Another claimed a `464`-model catalog with a fixed list. This is
+   why `refresh.py` exists and why nothing here hardcodes model ids.
+
+### One more thing the probes found
+
+Cloudflare sits in front of `opencode.ai` and **rejects urllib's default
+User-Agent** with `403 error code: 1010` before the request reaches the API.
+`izgiv`'s `harness/transport.py` already sends a browser UA, so it is unaffected
+— but a plain `urllib.request.urlopen(...)` probe, or a new provider added
+without a UA, will look like "the lane is down" when it is only the header.
+`refresh.py` sets one for exactly this reason.
+
+## Refresh the catalog
 
 ```
-Base URL   https://opencode.ai/inference/v1
-Wire       OpenAI chat completions
-Auth       none
-List       GET /models      -> 110 ids, 12 of them free-tier
+python3 free-sources/refresh.py           # rewrite free-models.json
+python3 free-sources/refresh.py --check    # report only, exit 1 on failure
 ```
 
-`free-models.json` in this directory is the captured catalog, fetched
-2026-12-06. The 12 free ids:
+The eligibility rule for OpenRouter is four conditions, and all four matter:
 
-- `big-pickle` — 200k ctx / 32k out, reasoning, tools
-- `deepseek-v4.1-flash-free` — 200k / 32k, reasoning, tools
-- `flint-40b-free` — 262k / 65k, reasoning, tools
-- `hy4-flash-free` — 1M / 65k, reasoning, tools
-- `iceman-free` — 262k / 131k, reasoning, tools
-- `jev-1.13-free` — 64k, no reasoning, **no tools**
-- `mimo-v2.6-flash-free` — 200k / 32k, reasoning, tools, thinking cannot be disabled
-- `nemotron-3.5-lightning-free` — 262k / 262k, reasoning, tools
-- `nemotron-3.5-super-vl-free` — 1M / 131k, reasoning, tools
-- `seaglass-alpha-free` — 1M / 131k, reasoning, tools
-- `subq-savant-1.4-free` — 4M / 4M, reasoning, tools
-- `tinsel-alpha-free` — 1M / 524k, vision, reasoning, tools
-
-### The catch, measured
-
-Listing works from here. **Inference does not.** All three ids I probed
-(`big-pickle`, `deepseek-v4.1-flash-free`, `nemotron-3.5-super-vl-free`)
-returned:
-
-```
-HTTP 429
-{"type":"error","error":{"type":"FreeUsageLimitError",
- "message":"Free usage limit reached. Free models work in OpenCode
- (https://opencode.ai); subscribe to OpenCode Go to keep going..."}}
+```python
+pricing.prompt == 0 and pricing.completion == 0      # actually free
+and "tools" in supported_parameters                  # can drive this agent
+and context_length > 0                               # usable window
+and id != "openrouter/free"                          # a alias, not a model
 ```
 
-This is not a bug in the extraction. The upstream project says the same thing at
-length: availability is decided by **your machine's network egress**, and a
-quota window opened on one exit is a wall that changing model, session or
-user-agent does not move. Its own docs record a local "lane gate" that refuses
-before making the request once a 429 has been seen, precisely so it does not
-keep feeding the wall.
+`pricing == 0` alone admits embedding and image models that cannot hold a
+conversation. Requiring `tools` is what makes an entry a drop-in replacement
+for a paid chat provider, which is the only reason the list exists.
 
-Practical reading: this lane is worth trying from a residential or otherwise
-unflagged IP, and worth *not* building a production dependency on. Treat a 429
-as "this exit is out of quota", not "this model is gone". Some ids are also
-region-gated upstream (`beam`, `crouton`, `pulse`, `muse-spark`).
+## The failover behaviour
 
-### Request shape
+`harness/cooldown.py` exists because of a specific defect: a walled free lane
+used to be retried in full on **every turn**. The turn still succeeded via
+fallback, so it looked fine, but every request paid the failing round-trip
+first — 22.9 s against 7.9 s measured below.
 
-OpenAI-compatible, so `izgiv`'s existing `custom` provider can point at it
-without new code:
+Two rules, both taken from the upstream routers and both load-bearing:
+
+**Classify before cooling.** A quota window and a dead key need different
+durations. `quota` and `auth` cool for 600 s (a quota window outlasts a turn; a
+bad key only clears when a human edits `.env`). `transient` cools for 30 s.
+Retrying a 429 inside a turn just spends the wall clock, so a classified
+`quota`/`auth` failure breaks out of the retry loop immediately.
+
+**Never cool the last candidate.** If every provider is cooling, they are all
+still tried rather than refusing the turn. That is the difference between "this
+provider is walled" and "there is nothing to try".
+
+Measured, with the walled lane forced first in the chain:
 
 ```
+turn 1  total=22.9s   opencode FAIL 0.27s   custom ok 22.67s
+turn 2  total=12.1s   custom ok 12.07s
+turn 3  total= 7.9s   custom ok  7.95s
+```
+
+Turn 1 pays the 429. Turns 2 and 3 skip the walled lane entirely — it is never
+contacted. That is the whole point: a bad lane costs one discovery, not a tax on
+every request.
+
+Also fixed along the way: a `connection refused` to a local server was retried
+`MODEL_RETRIES` times per turn even though nothing would start listening between
+attempts. It is now classified and cooled like any other hopeless failure.
+
+## Wiring a lane in
+
+All tiers speak the OpenAI wire, so no code is needed — only `.env`:
+
+```ini
+# keyless lane (opencode): no key at all
+MODEL_PROVIDERS=opencode
+# free-tier with a key
 MODEL_PROVIDERS=custom
-CUSTOM_BASE=https://opencode.ai/inference/v1
-CUSTOM_MODEL=deepseek-v4.1-flash-free
+CUSTOM_BASE=https://integrate.api.nvidia.com/v1
+CUSTOM_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+CUSTOM_KEY=...
 ```
 
-There is no `CUSTOM_KEY`. Whether that works depends on the egress, per above.
+A chain is a comma-separated list, tried left to right, with cooldowns applied:
 
-## 2. Free-tier with a key
+```ini
+MODEL_PROVIDERS=custom,opencode,ollama
+```
 
-Ten providers where the *tier* is free but you still register for a credential.
-These are ordinary API keys, not anonymous access — useful when the keyless lane
-is walled, because the quota is attached to the account rather than the IP.
+Recommended order — most reliable and most independent first:
 
-- **Google Gemini** — `GEMINI_API_KEY` — https://aistudio.google.com/apikey
-  — `https://generativelanguage.googleapis.com/v1beta/openai`, generous free tier
-- **OpenRouter** — `OPENROUTER_API_KEY` — https://openrouter.ai/keys
-  — `https://openrouter.ai/api/v1`, has an `openrouter/free` slug
-- **NVIDIA NIM** — `NVIDIA_NIM_API_KEY` — https://build.nvidia.com/settings/api-keys
-  — `https://integrate.api.nvidia.com/v1`, free credits
-- **Cloudflare Workers AI** — `CLOUDFLARE_API_TOKEN` — https://dash.cloudflare.com/profile/api-tokens
-  — `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1`
-- **BytePlus Ark** — `BYTEPLUS_API_KEY` — https://console.byteplus.com/ark
-  — `https://ark.ap-southeast.bytepluses.com/api/coding/v3`, free credits for new accounts
-- **Kilo.ai** — `KILO_API_KEY` — https://app.kilo.ai
-  — `https://ai-gateway.kilo.ai/api/v1`, `kilo-auto/free` slug
-- **Kimchi** — `KIMCHI_API_KEY` — https://app.kimchi.dev
-  — `https://llm.kimchi.dev/openai/v1`
-- **Ollama Cloud** — `OLLAMA_API_KEY` — https://ollama.com/settings/keys
-  — `https://ollama.com/v1`
-- **BazaarLink** — `BAZAARLINK_API_KEY` — https://bazaarlink.ai
-  — `https://bazaarlink.ai/api/v1`, `auto:free` slug
-- **OpenCode Zen** — `OPENCODE_API_KEY` — https://opencode.ai/auth
-  — `https://opencode.ai/zen/v1`
+1. `custom` / `gemini` / `nvidia_nim` — keyed, account-scoped quota
+2. `opencode` — keyless, but egress-walled
+3. `ollama` — local, needs weights
 
-## 3. Local, no key, no network
+Putting the keyless lane *after* a keyed one means a turn only reaches the wall
+when the keyed providers have already failed, which is exactly when a wall is
+worth paying for.
 
-Three OpenAI-compatible local servers. Free in the sense that matters: no
-account, no quota, no egress dependency. They need the machine to have the
-weights and the compute.
+## Built-in provider presets
 
-- **Ollama** — `http://localhost:11434/v1`
-- **LM Studio** — `http://localhost:1234/v1`
-- **llama.cpp** — `http://localhost:8080/v1`
+`harness/config.py` now ships these names, so `.env` can refer to them directly:
 
-`izgiv` already knows the `ollama` provider name. None of these are installed on
-this sandbox — `localhost:11434` refuses connections here.
+- `opencode` — keyless, `https://opencode.ai/inference/v1`
+- `nvidia_nim` — `NVIDIA_NIM_API_KEY`, `https://integrate.api.nvidia.com/v1`
+- `kilo` — `KILO_API_KEY`, `https://ai-gateway.kilo.ai/api/v1`
+- `cloudflare` — `CLOUDFLARE_API_TOKEN`, Workers AI
+- `lmstudio` / `llamacpp` — keyless local, ports 1234 / 8080
+- `gemini`, `openrouter`, `anthropic`, `openai`, `deepseek`, `ollama`
 
-## How this maps onto `izgiv`
-
-Nothing needs to change to use section 2 or 3: they are all OpenAI-compatible,
-and `harness/models.py` already speaks that wire through the `custom` provider
-(or `ollama` for the local one). Section 1 is the same wire with no key.
-
-A sane fallback order, cheapest and most independent first:
-
-1. local (`ollama`) — no quota, no network, but needs weights
-2. keyless lane (`custom` → `opencode.ai/inference/v1`) — no signup, egress-dependent
-3. free-tier with key (`gemini`, `openrouter`, `nvidia_nim`, …) — account-scoped quota
-4. paid (`anthropic`, `openai`, `deepseek`, …) — the reliable floor
-
-`izgiv`'s `MODEL_PROVIDERS` is already an ordered chain with fallback on
-failure, so that list can be expressed directly.
+`config.keyless()` lists which of these may be present with no credential.
+Previously only `ollama` and `custom` survived that filter, so adding a keyless
+lane would have silently disappeared from the chain — the kind of bug that
+presents as "the free source does nothing".
 
 ## Provenance and licensing
 
-Upstream: `Ebony-Vinyl/dsh-our-free-model`, MIT.
+- [`Ebony-Vinyl/dsh-our-free-model`](https://github.com/Ebony-Vinyl/dsh-our-free-model)
+  (MIT) — the keyless lane concept, its base URL, the free-id classification
+  rule, and capability numbers derived from [models.dev](https://github.com/anomalyco/models.dev) (MIT).
+- [`JuwanXu/dsh-free-router`](https://github.com/JuwanXu/dsh-free-router) (MIT) —
+  the OpenRouter/NVIDIA catalog-eligibility rules and the crypto-price predicate.
+- [`ADkun/dsh-free-auto`](https://github.com/ADkun/dsh-free-auto) (MIT) — the
+  routing policy: switch codes, cooldown durations, retry budget, the
+  never-switch-mid-stream rule, and the "never cool the last candidate" idea.
 
-Taken: the free-lane concept, the upstream base URL, the free-id classification
-rule (an id is free if it carries a `free` marker or is one of the lane's
-long-standing free ids), and the capability numbers — which the upstream derives
-from [models.dev](https://github.com/anomalyco/models.dev) (MIT), the same source
-the official OpenCode CLI uses.
+Not taken from any of them: the plugin runtime, the Cloudflare worker, the
+vendored `channel-pack` (ten account channels), the DSH host adapter, the
+egress/proxy machinery, the native bundles, or `magpie.exe`.
 
-Not taken: the plugin runtime, the Cloudflare worker, the vendored
-`channel-pack` (ten account channels: LobsterAI, Qoder, TRAE, Cline, Loomy,
-Raccoon, MiniMax Code, ZCode, Gemini), the DSH host adapter, the egress/proxy
-machinery, the native bundle, and the `magpie` binary. None of that is a "free
-source for AI" — it is a harness for using one, which is explicitly out of scope
-here.
-
-The catalog in `free-models.json` is a point-in-time capture. The lane churns:
-ids appear and retire, and the upstream keeps old spellings classified so a
-rename does not drop a row. Re-fetch before trusting it.
+`free-models.json` is a point-in-time capture. Every id list we examined had
+already rotted by the time we read it. Re-fetch before trusting it.

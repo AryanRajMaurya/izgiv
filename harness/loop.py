@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import config, models, store, tools, transport
+from . import config, cooldown, models, store, tools, transport
 
 SYSTEM = """You are an autonomous agent operating a small tool harness. Reply with ONE JSON object per step.
 
@@ -91,10 +91,16 @@ def _call_with_fallback(cfg, role, prompt, max_tokens=1500, system=None):
     common failure in practice, so a malformed reply gets one repair attempt
     with the offending text quoted back before the provider is abandoned.
     Without this, a free-tier model fails the whole turn roughly half the time.
+
+    Providers that recently failed with a quota/auth error are tried last
+    rather than first, so one walled free lane does not cost every turn a
+    wasted round-trip. The cooldown is advisory: if every candidate is cooling
+    they are all still tried, because refusing the turn outright is worse.
     """
     chain = config.chain(cfg, role)
     if not chain:
         raise RuntimeError("no model configured: set a provider key in .env")
+    chain, cooling_back = cooldown.order(chain)
     system = system or (SYSTEM % {"tools": tools.spec()})
     errors = []
     retries = int(cfg.get("MODEL_RETRIES", "2"))
@@ -103,16 +109,34 @@ def _call_with_fallback(cfg, role, prompt, max_tokens=1500, system=None):
             try:
                 text = models.raw_call(p, system, prompt, max_tokens)
                 try:
-                    return models.parse_json(text), p["name"]
+                    out = models.parse_json(text)
+                    cooldown.record_success(p["name"])
+                    return out, p["name"]
                 except ValueError:
                     repaired = models.raw_call(
                         p, system, prompt + "\n\n" + REPAIR, max_tokens)
-                    return models.parse_json(repaired), p["name"]
+                    out = models.parse_json(repaired)
+                    cooldown.record_success(p["name"])
+                    return out, p["name"]
             except Exception as e:
                 # Redact before the message can reach trace, ledger or the
                 # events table: a failed request stringifies its URL, and the
                 # Gemini key used to sit in that URL's query string.
-                errors.append("%s: %s" % (p["name"], transport.redact(str(e))[:100]))
+                msg = transport.redact(str(e))[:100]
+                errors.append("%s: %s" % (p["name"], msg))
+                # A quota/auth wall will not clear within this turn, so stop
+                # retrying this provider and move to the next one. Retrying a
+                # 429 only spends the turn's wall clock.
+                kind = cooldown.classify(msg)
+                if kind in ("quota", "auth"):
+                    cooldown.record_failure(p["name"], msg, kind)
+                    break
+                # A refused connection to a local server is equally hopeless
+                # within one turn: nothing will start listening between two
+                # retries, and the retries only add latency to every turn.
+                if "connection refused" in msg.lower() or "errno 111" in msg.lower():
+                    cooldown.record_failure(p["name"], msg, "transient")
+                    break
                 if attempt < retries:
                     time.sleep(0.5 * (attempt + 1))
     raise RuntimeError("all models failed | " + " | ".join(errors[-4:]))
