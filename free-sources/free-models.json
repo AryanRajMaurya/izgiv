@@ -1,0 +1,153 @@
+{
+  "source": "https://opencode.ai/inference/v1/models",
+  "fetched_at": "2026-12-06T20:30:00Z",
+  "note": "Free lane = no API key. Availability is egress-dependent.",
+  "total_listed": 110,
+  "free_count": 12,
+  "models": [
+    {
+      "id": "big-pickle",
+      "name": "Big Pickle",
+      "context": 200000,
+      "max_output": 32000,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": "2025-01",
+      "open_weights": false
+    },
+    {
+      "id": "deepseek-v4.1-flash-free",
+      "name": "DeepSeek V4.1 Flash Free",
+      "context": 200000,
+      "max_output": 32000,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": "2025-05",
+      "open_weights": true
+    },
+    {
+      "id": "flint-40b-free",
+      "name": "Flint 40B Free",
+      "context": 262144,
+      "max_output": 65536,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": "2026-06",
+      "open_weights": true
+    },
+    {
+      "id": "hy4-flash-free",
+      "name": "Hy4 flash Free",
+      "context": 1048576,
+      "max_output": 65536,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": null,
+      "knowledge": null,
+      "open_weights": true
+    },
+    {
+      "id": "iceman-free",
+      "name": "Iceman Free",
+      "context": 262144,
+      "max_output": 131072,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": null,
+      "knowledge": null,
+      "open_weights": false
+    },
+    {
+      "id": "jev-1.13-free",
+      "name": "Jev 1.13 Free",
+      "context": 64000,
+      "max_output": null,
+      "vision": false,
+      "reasoning": false,
+      "tools": false,
+      "structured_output": true,
+      "knowledge": null,
+      "open_weights": false
+    },
+    {
+      "id": "mimo-v2.6-flash-free",
+      "name": "MiMo-V2.6-Flash Free",
+      "context": 200000,
+      "max_output": 32000,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": null,
+      "knowledge": null,
+      "open_weights": true
+    },
+    {
+      "id": "nemotron-3.5-lightning-free",
+      "name": "Nemotron 3.5 Lightning Free",
+      "context": 262144,
+      "max_output": 262144,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": "2025-09",
+      "open_weights": true
+    },
+    {
+      "id": "nemotron-3.5-super-vl-free",
+      "name": "Nemotron 3.5 Super VL Free",
+      "context": 1048576,
+      "max_output": 131072,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": null,
+      "knowledge": null,
+      "open_weights": true
+    },
+    {
+      "id": "seaglass-alpha-free",
+      "name": "Seaglass Alpha Free",
+      "context": 1048576,
+      "max_output": 131072,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": null,
+      "knowledge": null,
+      "open_weights": false
+    },
+    {
+      "id": "subq-savant-1.4-free",
+      "name": "SubQ Savant 1.4 Free",
+      "context": 4194304,
+      "max_output": 4194304,
+      "vision": false,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": null,
+      "open_weights": false
+    },
+    {
+      "id": "tinsel-alpha-free",
+      "name": "Tinsel Alpha Free",
+      "context": 1048576,
+      "max_output": 524288,
+      "vision": true,
+      "reasoning": true,
+      "tools": true,
+      "structured_output": true,
+      "knowledge": null,
+      "open_weights": false
+    }
+  ]
+}

@@ -155,6 +155,7 @@ voice/policy.py      risk classes, tool allowlist, rate limiter, pending actions
 voice/prompts.py     server-owned prompt presets, hashed, never client-supplied
 voice/bridge.py      one voice turn: inspect -> govern -> loop -> speak
 voice/agent.py       LiveKit worker (Gemini 2.0 Live) over the same loop
+free-sources/        reference: keyless lane, free-tier keys, local servers
 ```
 
 Each module has one job and no circular imports. The `comms` mock speaks the
@@ -183,6 +184,14 @@ python3 -m voice.agent dev                            # LiveKit worker
 `livekit-agents` is optional; without it the `transcript` path and the full test
 suite still run. See `docs/USAGE.md` for the turn flow, the security model and
 what is and is not proven.
+
+## Free model sources
+
+`free-sources/` is a standalone reference to model endpoints that cost nothing —
+the keyless lane, free-tier-with-a-key providers, and local servers — with a
+captured catalog in `free-sources/free-models.json`. It is data and docs only; it
+wires nothing into the runtime. Useful when a provider key runs out of credit and
+the `MODEL_PROVIDERS` chain needs somewhere to fall back to.
 
 ## Design principles
 
