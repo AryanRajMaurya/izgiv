@@ -63,16 +63,22 @@ def search_notes(query, path=None):
 
 
 def add_report(title, body, path=None):
-    from . import config
-    base = os.path.dirname(config.ENV_PATH) if path is None else os.path.dirname(path)
-    outdir = os.path.join(base, "reports")
-    os.makedirs(outdir, exist_ok=True)
-    slug = "".join(ch if ch.isalnum() else "-" for ch in title.lower()).strip("-")[:60] or "report"
-    dest = os.path.join(outdir, slug + ".md")
+    from . import config, tools
+    # Reports used to land next to .env, outside FILE_ROOT, from attacker-
+    # influenced content. Keep them inside the jail like every other write.
+    if path is None:
+        slug0 = "".join(ch if ch.isalnum() else "-" for ch in title.lower()).strip("-")[:60] or "report"
+        dest = tools._resolve(config.load(), "reports/" + slug0 + ".md",
+                              create_parents=True)
+    else:
+        outdir = os.path.join(os.path.dirname(path), "reports")
+        os.makedirs(outdir, exist_ok=True)
+        slug = "".join(ch if ch.isalnum() else "-" for ch in title.lower()).strip("-")[:60] or "report"
+        dest = os.path.join(outdir, slug + ".md")
     with open(dest, "w") as fh:
         fh.write("# %s\n\n%s\n" % (title, body))
     c = connect(path)
-    c.execute("INSERT INTO reports VALUES(?,?,?)", (now(), title, dest))
+    c.execute("INSERT OR REPLACE INTO reports VALUES(?,?,?)", (now(), title, dest))
     c.commit()
     c.close()
     return "report saved: " + dest

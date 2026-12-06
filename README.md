@@ -151,11 +151,38 @@ harness/store.py     SQLite: messages, drafts, followups, notes, reports, jobs, 
 harness/comms.py     Unipile bridge + mock with an identical interface
 harness/loop.py      the agent loop: budgets, retries, traces, guardrails
 harness/runtime.py   scheduler, approval gate, HTTP server
+voice/policy.py      risk classes, tool allowlist, rate limiter, pending actions
+voice/prompts.py     server-owned prompt presets, hashed, never client-supplied
+voice/bridge.py      one voice turn: inspect -> govern -> loop -> speak
+voice/agent.py       LiveKit worker (Gemini 2.0 Live) over the same loop
 ```
 
 Each module has one job and no circular imports. The `comms` mock speaks the
 same interface as the live bridge, which is why the whole system is testable
 without credentials.
+
+## Voice (LiveKit + Gemini 2.0 Live)
+
+`voice/` puts a realtime voice front-end on the same agent loop. The difference
+from a typical voice playground is who owns the trust boundary: the browser
+sends only `{"preset": "...", "speaker": "..."}` in participant metadata. The
+prompt, the model key and the tool policy all come from the server, so a client
+cannot supply its own instructions or its own API key.
+
+Tools are split into READ / WRITE / ACT / DANGER. Unlisted tools are DANGER.
+ACT tools (sending a message, for example) require an explicit spoken "yes"
+before they run, and the confirmation is described out loud first — recipient
+and quoted text — so a yes means the human heard what it was for.
+
+```console
+python3 -m voice.agent transcript "what can you do"   # offline rehearsal
+python3 -m voice.agent preflight                      # check before a room
+python3 -m voice.agent dev                            # LiveKit worker
+```
+
+`livekit-agents` is optional; without it the `transcript` path and the full test
+suite still run. See `docs/USAGE.md` for the turn flow, the security model and
+what is and is not proven.
 
 ## Design principles
 

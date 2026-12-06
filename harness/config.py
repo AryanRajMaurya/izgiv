@@ -87,7 +87,9 @@ def provider(cfg, name):
 def chain(cfg, role="research"):
     """Ordered provider list for a role. First that answers wins."""
     preferred = cfg.get("MODEL_REPLY" if role == "reply" else "MODEL_RESEARCH", "auto")
-    order = [x.strip() for x in cfg["MODEL_PROVIDERS"].split(",") if x.strip()]
+    # a caller may pass a partial config (tests, embedded use); never KeyError
+    providers = cfg.get("MODEL_PROVIDERS") or DEFAULTS["MODEL_PROVIDERS"]
+    order = [x.strip() for x in providers.split(",") if x.strip()]
     if cfg.get("LLM_KEY"):
         return [{"kind": cfg["LLM_PROVIDER"].lower(), "base": cfg["LLM_BASE"],
                  "model": cfg["LLM_MODEL"], "key": cfg["LLM_KEY"], "name": "fixed"}]

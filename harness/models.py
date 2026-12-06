@@ -30,12 +30,15 @@ def _anthropic(p, system, prompt, max_tokens):
 
 
 def _gemini(p, system, prompt, max_tokens):
-    url = "%s/models/%s:generateContent?key=%s" % (
-        p["base"].rstrip("/"), p["model"], urllib.parse.quote(p.get("key", "")))
+    # The key goes in a header, not the query string: any transport failure
+    # stringifies the URL, and that string ends up in trace/ledger/the events
+    # table. A query parameter therefore writes the secret to disk.
+    url = "%s/models/%s:generateContent" % (p["base"].rstrip("/"), p["model"])
+    headers = {"x-goog-api-key": p.get("key", "")}
     body = {"systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"maxOutputTokens": max_tokens}}
-    d = transport.post_json(url, body, timeout=120, retries=1)
+    d = transport.post_json(url, body, headers=headers, timeout=120, retries=1)
     return "".join(x.get("text", "") for x in d["candidates"][0]["content"]["parts"])
 
 

@@ -70,6 +70,11 @@ def _search(cfg, query):
     try:
         page = transport.request("GET", "https://lite.duckduckgo.com/lite/?q=" + q,
                                  timeout=25, retries=1)
+        # Cap before matching: this pattern has a nested quantifier and
+        # backtracks badly on adversarial "<a" soup (500 tags -> 0.5 s,
+        # 2000 -> 33 s). The SERP host is not attacker-controlled, so this is
+        # only a tail-risk guard, but a stalled worker is a self-inflicted DoS.
+        page = page[:2_000_000]
         out = []
         for m in re.finditer(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>",
                              page, re.S):
@@ -171,7 +176,11 @@ def _browser(cfg, url, wait_ms=6000):
       {"url": ("str", True, "http(s) URL"), "out": ("str", False, "output .png path")})
 def _screenshot(cfg, url, out=""):
     transport.check_url(url)
-    dest = out or os.path.join(tempfile.mkdtemp(prefix="shot-"), "shot.png")
+    # An attacker-supplied `out` was previously passed straight to Chrome, which
+    # will happily overwrite any file the process can reach (e.g. ~/.ssh/
+    # authorized_keys). Run it through the same jail as every other path.
+    dest = _resolve(cfg, out) if out else os.path.join(
+        tempfile.mkdtemp(prefix="shot-"), "shot.png")
     cmd = [_chrome(cfg), "--headless=new", "--no-sandbox", "--disable-gpu",
            "--disable-dev-shm-usage", "--hide-scrollbars", "--window-size=1280,900",
            "--virtual-time-budget=8000", "--screenshot=" + dest, url]
@@ -206,11 +215,31 @@ def _report(cfg, title, text):
 
 
 # ---------------- files ----------------
-def _resolve(cfg, path):
-    root = os.path.abspath(cfg.get("FILE_ROOT", "."))
-    target = os.path.abspath(os.path.join(root, path))
+def _resolve(cfg, path, create_parents=False):
+    """Resolve a tool path and refuse anything outside FILE_ROOT.
+
+    `abspath` alone is not enough: a symlink inside the jail can point anywhere,
+    and `abspath` normalises the text without asking the filesystem. Both sides
+    are realpath'd so a link created inside FILE_ROOT cannot be used to read
+    /etc/passwd or to write outside the workspace.
+
+    Known limit: realpath does not resolve hardlinks, so an in-jail hardlink to
+    an outside inode still passes. Creating one needs write access the model
+    does not have, but a sync tool or archive could drop one; run the jail on
+    its own filesystem if that matters.
+    """
+    root = os.path.realpath(os.path.abspath(cfg.get("FILE_ROOT", ".")))
+    target = os.path.realpath(os.path.abspath(os.path.join(root, path)))
     if not (target == root or target.startswith(root + os.sep)):
         raise ValueError("path escapes FILE_ROOT: %s" % path)
+    # Even inside the jail, credential files are not readable. FILE_ROOT used to
+    # default to the repo root, where .env lives, and read_file(".env") is READ
+    # class — allowed in voice, and its output went into the model prompt.
+    base = os.path.basename(target).lower()
+    if base == ".env" or base.startswith(".env.") or base.endswith((".key", ".pem", ".p12")):
+        raise ValueError("credential file is not readable through tools: %s" % path)
+    if create_parents:
+        os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
     return target
 
 
