@@ -348,7 +348,7 @@ The tool itself raised. `send_message` is no longer the cause: a confirmed send 
 
 ```console
 $ python3 tests/test_security.py
-Ran 79 tests in 1.560s
+Ran 89 tests in 1.704s
 
 OK
 ```
@@ -364,6 +364,7 @@ Unittest, no pytest dependency, no network, no keys, about 1.6 s. Grouped by pro
 - **`InjectionDetection`** (5): override, prompt-exfiltration, and policy-bypass phrasing are tagged; a benign utterance produces no tags; a flagged utterance is logged *and still runs*, proving detection is telemetry rather than a filter.
 - **`RateLimiting`** (6): the bucket drains, buckets are per speaker, refill is time-based, oversized and empty utterances are rejected, and a blocked turn says so.
 - **`AuditRegressions`** (17): one test per finding in `security/AUDIT.md`, each reproducing the attack the auditor demonstrated. The fence cannot be closed by a payload containing `DATA>>>`; content-echoing tools are fenced; `screenshot out=` is jailed; `ask`/`think` run guarded; CGNAT and every private range are blocked; the post-connect peer check is registered; `allow_private` redirects are pinned; the Gemini key is not in a URL and `redact()` scrubs it; `report` stays inside `FILE_ROOT`; `.env` is unreadable; the limiter map is bounded; bodies are capped; a failed tool is not spoken as success; the utterance fence is not forgeable.
+- **`FreeSourceFailover`** (10): quota/auth/transient errors are classified apart; a quota error cools 10× longer than a transient one; a cooled provider sinks to the back of the chain; if *every* provider is cooling they are all still tried rather than refusing the turn; a success clears its cooldown; cooldowns expire on their own; a keyless provider is not dropped from the chain for having no key; and a 429 is called **once** per turn instead of `MODEL_RETRIES` times — the defect the module exists to prevent.
 - **`HarnessSecurity`** (12): SSRF blocked for loopback, link-local, private, IPv6 loopback, decimal/octal spellings, hostnames resolving to loopback, a redirect into the private network, and the cloud metadata endpoint; `file://` rejected; path traversal blocked; a symlink inside the jail cannot escape it; `send_message` gated without `AUTO_SEND`; `shell` gated; speech strips markdown and URLs and truncates on a word boundary.
 
 `python3 izgiv.py selftest` is the complementary smoke test: ten checks against the live install covering the SSRF guard, the path jail, the DB schema, tool execution, argument validation, the draft gate, duplicate suppression, the bridge, the agent loop, and budget exhaustion.
