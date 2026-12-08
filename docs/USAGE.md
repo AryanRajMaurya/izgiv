@@ -346,14 +346,21 @@ The tool itself raised. `send_message` is no longer the cause: a confirmed send 
 
 ## 8. Testing and what the tests cover
 
+Two suites, deliberately different in kind.
+
 ```console
 $ python3 tests/test_security.py
 Ran 89 tests in 1.704s
 
 OK
+
+$ python3 tests/test_integration.py
+Ran 29 tests in 2.748s
+
+OK
 ```
 
-Unittest, no pytest dependency, no network, no keys, about 1.6 s. Grouped by property:
+**`tests/test_security.py` — unit.** Unittest, no pytest dependency, no network, no keys, about 1.7 s. It imports modules and calls functions, which pins logic but proves nothing about wiring. Grouped by property:
 
 - **`LoopRobustness`** (6): flat-argument calls are normalised to `args`; nested args survive; explicit args beat flat duplicates; a prose reply is repaired into JSON; an unrepairable reply fails with `all models failed` and no exception; a flat-argument tool call actually reaches its handler.
 - **`PromptOwnership`** (6): metadata containing `instructions` and `geminiAPIKey` yields exactly `{"preset","speaker"}`; an unknown or injected preset falls back to the default; non-dict metadata (`[]`, `null`, `42`, a bare string, malformed JSON) degrades to defaults; the prompt is deterministic and hashable; every preset contains the safety block; `resolve_preset` rejects non-strings and text.
@@ -369,7 +376,33 @@ Unittest, no pytest dependency, no network, no keys, about 1.6 s. Grouped by pro
 
 `python3 izgiv.py selftest` is the complementary smoke test: ten checks against the live install covering the SSRF guard, the path jail, the DB schema, tool execution, argument validation, the draft gate, duplicate suppression, the bridge, the agent loop, and budget exhaustion.
 
-Not covered by either suite, and therefore unverified here: a real Gemini realtime audio session inside a live LiveKit room, `serve`/`daemon`, and any real network call to a model or channel provider. The `entrypoint()` *wiring* (imports, session construction, worker launch) was exercised against livekit-agents 1.9.1 — see §3.
+**`tests/test_integration.py` — integration.** Drives the real `izgiv.py` as a **subprocess**, against a **real SQLite database**, over a **real HTTP socket**, running the **real agent loop**. Only two things are faked, because they cannot exist here: the model provider (a scripted stub injected via `PYTHONPATH`) and the messaging bridge (`MOCK=1`). Each test gets its own throwaway home — its own `.env`, database and `FILE_ROOT` — so a durable side effect from one test cannot satisfy another's assertion.
+
+- **`CliContract`** (5): `doctor` and `selftest` exit 0 on a clean home; a bad subcommand exits 2; `ask` with no argument exits 2 with usage; `models` is a *live probe* that stops at the first provider that answers rather than listing the chain.
+- **`Persistence`** (4): the schema is created by the first command that opens the DB; `poll` writes two messages that a *later process* reads back; polling twice is idempotent; real operations log events.
+- **`AgentLoop`** (7): `ask` returns an answer; `think` produces a pending draft row; **nothing is sent while `AUTO_SEND=0`**; `approve` sends the draft, stamps it `sent` and logs the event; approving a missing id fails cleanly; approving twice does not double-send; the step budget terminates the loop.
+- **`HttpSurface`** (5): `/health` answers 200 on a real socket; an unknown GET serves the queue page (documented routing, pinned so a change is deliberate); an unknown POST is 404; **an unauthenticated `POST /hook` causes no send**; `/approve?id=N` sends the named draft, and **a bogus id does not approve whatever happens to be pending**.
+- **`Configuration`** (4): the `.env` at the configured path is the one loaded; a malformed line does not crash; `FILE_ROOT` is honoured; a missing `.env` still starts and says so.
+- **`Hygiene`** (2): running the CLI writes no `.pyc` into the source tree; a clean shutdown leaves no `-journal`/`-wal`/`-shm` file behind.
+
+### The integration suite is mutation-tested
+
+A green suite proves nothing until you check it can go red. Six deliberate defects were injected and the suite was re-run:
+
+| Injected defect | Result |
+|---|---|
+| `approve()` skips the pending check | **caught** (tests 15, 16) |
+| `send_message` ignores `AUTO_SEND` | **caught** (selftest's own draft-gate check) |
+| `/approve` ignores the id, approves any pending draft | **missed at first** — no test covered the endpoint; `test_20c` added, then **caught** |
+| `_resolve()` containment check removed | **caught** (selftest's path-jail check) |
+| `cooldown.order()` ignores cooldowns | missed by integration, **caught by the unit suite** (`test_05`) |
+| (initial attempt) mutation silently not applied | the runner asserted the pattern existed, so a no-op mutation is a failure, not a pass |
+
+Two lessons are baked into the file: a mutation that does not apply looks exactly like a surviving mutant, so every injection asserts its pattern was found; and a pure-logic property belongs in the unit suite, not the integration one — `cooldown.order()` surviving integration is correct, because ordering is a function, not a wiring concern.
+
+`IZGIV_ENV` and `IZGIV_DB` exist because of this suite: an integration test needs a throwaway home, and pointing at one must not mean copying the source tree per test. Neither is read anywhere that could relax a safety default.
+
+Not covered by either suite, and therefore unverified here: a real Gemini realtime audio session inside a live LiveKit room, `daemon` (the scheduler loop, as opposed to `serve`), and any real network call to a model or channel provider — the integration suite deliberately fakes both. The `entrypoint()` *wiring* (imports, session construction, worker launch) was exercised against livekit-agents 1.9.1 — see §3.
 
 ## 9. Security audit
 

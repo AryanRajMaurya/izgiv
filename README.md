@@ -157,6 +157,8 @@ voice/prompts.py     server-owned prompt presets, hashed, never client-supplied
 voice/bridge.py      one voice turn: inspect -> govern -> loop -> speak
 voice/agent.py       LiveKit worker (Gemini 2.0 Live) over the same loop
 free-sources/        free-model catalog + refresh script (data, not a harness)
+tests/test_security.py     unit suite (89) — logic, no network, no keys
+tests/test_integration.py  integration suite (29) — real CLI, real DB, real HTTP
 ```
 
 Each module has one job and no circular imports. The `comms` mock speaks the

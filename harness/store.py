@@ -4,7 +4,11 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agent.db")
+# IZGIV_DB overrides the database path for the same reason IZGIV_ENV does:
+# an integration test needs a throwaway database, and pointing at one must not
+# mean copying the source tree per test.
+DB = os.environ.get("IZGIV_DB") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agent.db")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages(

@@ -2,7 +2,11 @@
 import os
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENV_PATH = os.path.join(HERE, ".env")
+# IZGIV_ENV lets a caller point the loader at another .env. It exists so the
+# integration suite can run the *real* CLI against a throwaway home instead of
+# mutating the developer's config; it is read once at import and never used to
+# relax a safety default.
+ENV_PATH = os.environ.get("IZGIV_ENV") or os.path.join(HERE, ".env")
 
 DEFAULTS = {
     # channels
