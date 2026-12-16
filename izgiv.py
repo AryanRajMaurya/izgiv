@@ -303,6 +303,7 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--bind", help="override BIND for serve")
     ap.add_argument("--steps", type=int, help="override MAX_STEPS")
+    ap.add_argument("--with-voice", action="store_true", help="also launch LiveKit voice worker if configured")
     a = ap.parse_args(argv)
 
     cfg = config.load()
@@ -342,7 +343,7 @@ def main(argv=None):
     if a.cmd == "jobs":
         return cmd_jobs(cfg)
     if a.cmd == "serve":
-        runtime.serve(cfg); return 0
+        runtime.serve(cfg, with_voice=a.with_voice); return 0
     if a.cmd == "daemon":
         runtime.daemon(cfg); return 0
     if a.cmd == "demo":
