@@ -1,0 +1,4 @@
+# Core izgiv dashboard, task subagent queue, auth, self-ping & LiveKit JWT signing run on Python stdlib only.
+# LiveKit realtime voice worker (optional; runs automatically when LIVEKIT_URL/API_KEY/API_SECRET are set):
+livekit-agents>=1.9.1
+livekit-plugins-google>=1.9.1

@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: izgiv
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 izgiv.py serve --bind 0.0.0.0 --with-voice
+    healthCheckPath: /health
+    envVars:
+      - key: BIND
+        value: 0.0.0.0
+      - key: AUTO_SEND
+        value: "0"
+      - key: ALLOW_SHELL
+        value: "0"
+      - key: TASK_WORKER
+        value: "1"
+      - key: WITH_VOICE
+        value: "1"
+      - key: SELF_PING_INTERVAL_S
+        value: "600"
+      - key: FILE_ROOT
+        value: /tmp/izgiv-workspace
+      - key: DASHBOARD_PASSWORD
+        generateValue: true
+      - key: AUTH_TOKEN
+        generateValue: true
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: UNIPILE_KEY
+        sync: false
