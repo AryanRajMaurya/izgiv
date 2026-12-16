@@ -1,4 +1,4 @@
-"""TheFriday-inspired, anti-slop compliant Command Console & Login UI for izgiv."""
+"""TheFriday HUD & WebGL Aura Command UI ported cleanly into izgiv with anti-slop precision."""
 import html
 
 
@@ -12,92 +12,125 @@ def render_login_html(error="", rate_limited=False):
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>izgiv — Authenticate Session</title>
+  <title>izgiv — Initialize System</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {{
-      --bg:#06090e; --surface:#0d1219; --border:#334155; --border-muted:#1e293b;
+      --bg:#04060a; --surface:#0a0f17; --border:#1e293b; --border-ctl:#475569;
       --text:#f1f5f9; --muted:#94a3b8; --cyan:#22d3ee; --cyan-ink:#041016;
     }}
     * {{ box-sizing:border-box; -webkit-font-smoothing:antialiased; }}
     html, body {{
       margin:0; min-height:100svh; background:var(--bg); color:var(--text);
-      font-family:"Public Sans", system-ui, -apple-system, sans-serif;
+      font-family:"Public Sans", system-ui, sans-serif; overflow-x:hidden;
     }}
     body {{
-      display:flex; align-items:center; justify-content:center; padding:24px;
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      padding:24px; position:relative;
     }}
-    button, input {{ font-family:inherit; }}
+    .mono {{ font-family:"IBM Plex Mono", ui-monospace, monospace; font-variant-numeric:tabular-nums slashed-zero; }}
     button:not(:disabled) {{ cursor:pointer; }}
     button:disabled {{ cursor:not-allowed; opacity:0.55; }}
     input:focus-visible, button:focus-visible {{ outline:2px solid var(--cyan); outline-offset:2px; }}
 
-    .card {{
-      width:100%; max-width:410px; background:var(--surface); border:1px solid var(--border);
-      border-radius:10px; padding:30px 28px;
+    /* TheFriday HUD orbital background rings */
+    .hud-bg {{
+      position:fixed; inset:0; pointer-events:none; display:flex; align-items:center; justify-content:center;
+      background-image: radial-gradient(circle at 1px 1px, rgba(34,211,238,0.06) 1px, transparent 0);
+      background-size:40px 40px;
     }}
-    .reactor-wrap {{ display:flex; justify-content:center; margin-bottom:18px; }}
-    .reactor-spin {{ transform-origin:50px 50px; animation: spin-slow 18s linear infinite; }}
-    .reactor-rev {{ transform-origin:50px 50px; animation: spin-rev 12s linear infinite; }}
-    @keyframes spin-slow {{ to {{ transform:rotate(360deg); }} }}
-    @keyframes spin-rev {{ to {{ transform:rotate(-360deg); }} }}
+    .hud-ring-outer {{
+      position:absolute; width:min(540px, 88vw); height:min(540px, 88vw); border-radius:50%;
+      border:1px solid rgba(216,121,48,0.22);
+    }}
+    .hud-ring-dash {{
+      position:absolute; width:min(410px, 70vw); height:min(410px, 70vw); border-radius:50%;
+      border:1px dashed rgba(34,211,238,0.22); animation: spin-cw 28s linear infinite;
+    }}
+    .reactor-cw {{ transform-origin:60px 60px; animation: spin-cw 16s linear infinite; }}
+    .reactor-ccw {{ transform-origin:60px 60px; animation: spin-ccw 11s linear infinite; }}
+    @keyframes spin-cw {{ to {{ transform:rotate(360deg); }} }}
+    @keyframes spin-ccw {{ to {{ transform:rotate(-360deg); }} }}
     @media (prefers-reduced-motion: reduce) {{
-      .reactor-spin, .reactor-rev {{ animation:none; }}
+      .hud-ring-dash, .reactor-cw, .reactor-ccw {{ animation:none; }}
     }}
 
+    .stage {{
+      position:relative; z-index:2; width:100%; max-width:380px;
+      display:flex; flex-direction:column; align-items:center; text-align:center;
+    }}
+    .reactor {{ margin-bottom:20px; filter: drop-shadow(0 0 18px rgba(34,211,238,0.4)); }}
     h1 {{
-      margin:0 0 6px; font-size:24px; font-weight:700; letter-spacing:-0.02em; text-align:center;
+      margin:0; font-size:46px; font-weight:700; letter-spacing:0.08em; line-height:1;
+      text-transform:uppercase; display:flex; align-items:baseline; gap:10px;
     }}
-    .sub {{
-      margin:0 0 22px; font-size:13.5px; color:var(--muted); line-height:1.5; text-align:center;
+    .ver {{ font-size:15px; font-weight:600; color:var(--cyan); letter-spacing:0.05em; }}
+    .subtitle {{
+      margin:10px 0 26px; font-size:13px; color:var(--muted); letter-spacing:0.06em; text-transform:uppercase;
     }}
-    label {{
-      display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:7px;
+
+    .auth-box {{
+      width:100%; background:rgba(10,15,23,0.92); border:1px solid var(--border);
+      border-radius:10px; padding:20px; text-align:left;
     }}
+    label {{ display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:7px; }}
     input[type="password"] {{
-      width:100%; padding:11px 12px; border-radius:6px; border:1px solid #475569;
-      background:var(--bg); color:var(--text); font-size:14px; margin-bottom:16px;
-      font-family:"IBM Plex Mono", monospace;
+      width:100%; padding:11px 12px; border-radius:6px; border:1px solid var(--border-ctl);
+      background:var(--bg); color:var(--text); font-size:14px; margin-bottom:14px;
     }}
-    button[type="submit"] {{
-      width:100%; padding:11px 16px; border-radius:6px; border:1px solid var(--cyan);
-      background:var(--cyan); color:var(--cyan-ink); font-size:13.5px; font-weight:700;
-      letter-spacing:0.03em; white-space:nowrap; transition: filter 0.15s ease, transform 0.1s ease;
+    .init-btn {{
+      width:100%; height:46px; border-radius:6px; border:1px solid var(--cyan);
+      background:rgba(34,211,238,0.1); color:var(--cyan);
+      font-size:12.5px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase;
+      display:flex; align-items:center; justify-content:center; gap:10px; white-space:nowrap;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
     }}
-    button[type="submit"]:hover:not(:disabled) {{ filter:brightness(1.08); }}
-    button[type="submit"]:active:not(:disabled) {{ transform:scale(0.99); }}
+    .init-btn:hover:not(:disabled) {{ background:var(--cyan); color:var(--cyan-ink); }}
+    .init-btn:active:not(:disabled) {{ transform:scale(0.985); }}
     .err-box {{
       background:rgba(239,68,68,0.12); border:1px solid #ef4444;
-      color:#fca5a5; padding:10px 12px; border-radius:6px; font-size:12.5px; margin-bottom:16px;
+      color:#fca5a5; padding:9px 11px; border-radius:6px; font-size:12.5px; margin-bottom:14px;
     }}
-    .foot {{
-      margin-top:16px; text-align:center; font-size:11px; color:var(--muted);
-      font-family:"IBM Plex Mono", monospace;
+    .footer-link {{
+      position:fixed; bottom:20px; left:0; right:0; text-align:center;
+      font-size:10.5px; color:var(--muted); letter-spacing:0.18em; text-transform:uppercase;
+      pointer-events:none;
     }}
   </style>
 </head>
 <body>
-  <main>
-    <form class="card" method="POST" action="./login">
-      <div class="reactor-wrap" aria-hidden="true">
-        <svg width="84" height="84" viewBox="0 0 100 100" fill="none">
-          <circle cx="50" cy="50" r="42" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="10 6" class="reactor-spin" />
-          <circle cx="50" cy="50" r="32" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 5" class="reactor-rev" />
-          <circle cx="50" cy="50" r="14" stroke="#22d3ee" stroke-width="2" />
-          <circle cx="50" cy="50" r="5" fill="#22d3ee" />
-        </svg>
-      </div>
-      <h1>izgiv</h1>
-      <p class="sub">Enter your dashboard password to unlock voice control, background subagent tasks, and outbound approvals.</p>
+  <div class="hud-bg" aria-hidden="true">
+    <div class="hud-ring-outer"></div>
+    <div class="hud-ring-dash"></div>
+  </div>
+
+  <main class="stage">
+    <div class="reactor" aria-hidden="true">
+      <svg width="96" height="96" viewBox="0 0 120 120" fill="none">
+        <circle cx="60" cy="60" r="50" stroke="#22d3ee" stroke-width="2" stroke-dasharray="10 6" class="reactor-cw" />
+        <circle cx="60" cy="60" r="39" stroke="#64748b" stroke-width="1.2" stroke-dasharray="5 5" class="reactor-ccw" />
+        <path d="M60 20V30M60 90V100M20 60H30M90 60H100M31.7 31.7L38.8 38.8M81.2 81.2L88.3 88.3M31.7 88.3L38.8 81.2M81.2 31.7L88.3 38.8" stroke="#22d3ee" stroke-width="2" />
+        <circle cx="60" cy="60" r="14" fill="#22d3ee" />
+      </svg>
+    </div>
+
+    <h1><span>izgiv</span><span class="ver mono">v2.0</span></h1>
+    <p class="subtitle mono">Systems Ready &middot; Voice &amp; Background Runtime</p>
+
+    <form class="auth-box" method="POST" action="./login">
       {err_block}
       <label for="pw">Dashboard password</label>
-      <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required autofocus {disabled} />
-      <button type="submit" {disabled}>Initialize Session</button>
-      <div class="foot">AUTO_SEND=0 &middot; FILE_ROOT jailed</div>
+      <input id="pw" name="password" type="password" class="mono" autocomplete="current-password" placeholder="Enter password" required autofocus {disabled} />
+      <button type="submit" class="init-btn mono" {disabled}>
+        <span style="width:7px;height:7px;border-radius:50%;background:currentColor;"></span>
+        <span>Initialize System</span>
+      </button>
     </form>
   </main>
+
+  <div class="footer-link mono">AUTO_SEND=0 &middot; FILE_ROOT JAILED</div>
 </body>
 </html>"""
 
@@ -108,15 +141,15 @@ def render_dashboard_html():
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>izgiv — Voice &amp; Agent Console</title>
+  <title>izgiv — HUD Voice Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg:#06090e;
-      --surface:#0d1219;
-      --elev:#121923;
+      --bg:#04060a;
+      --surface:#0a0f17;
+      --elev:#111824;
       --border:#1e293b;
       --border-ctl:#475569;
       --text:#f1f5f9;
@@ -128,13 +161,14 @@ def render_dashboard_html():
       --ok-border:#10b981;
       --warn:#fcd34d;
       --bad:#fca5a5;
-      --bad-bg:#7f1d1d;
+      --bad-bg:#451218;
+      --bad-border:#dc2626;
     }
     * { box-sizing:border-box; -webkit-font-smoothing:antialiased; }
     html, body {
-      margin:0; min-height:100svh; background:var(--bg); color:var(--text);
+      margin:0; width:100%; height:100svh; background:var(--bg); color:var(--text);
       font-family:"Public Sans", system-ui, -apple-system, sans-serif;
-      overflow-x:hidden;
+      overflow:hidden;
     }
     .mono {
       font-family:"IBM Plex Mono", ui-monospace, monospace;
@@ -150,142 +184,180 @@ def render_dashboard_html():
       outline:2px solid var(--cyan); outline-offset:2px;
     }
 
-    /* Top Telemetry Header */
-    .topbar {
-      position:sticky; top:0; z-index:40;
-      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
-      padding:11px 20px; background:var(--surface); border-bottom:1px solid var(--border);
+    /* Full-Viewport TheFriday HUD Arena */
+    .hud-shell {
+      position:relative; width:100%; height:100svh; display:flex; flex-direction:column;
+      background-image: radial-gradient(circle at 1px 1px, rgba(34,211,238,0.05) 1px, transparent 0);
+      background-size:40px 40px;
+      overflow:hidden;
     }
-    .brand { display:flex; align-items:center; gap:10px; }
-    .state-dot {
-      width:8px; height:8px; border-radius:50%; background:var(--muted); flex:0 0 8px;
+    .hud-orbit {
+      position:absolute; left:50%; top:46%; transform:translate(-50%,-50%);
+      width:min(540px, 86vw); height:min(540px, 86vw); border-radius:50%;
+      border:1px solid rgba(34,211,238,0.07); pointer-events:none;
     }
-    .state-dot.ready { background:var(--ok-border); }
-    .state-dot.live { background:var(--cyan); }
-    .brand-title { font-size:14px; font-weight:700; letter-spacing:0.04em; color:var(--text); }
-    .telemetry { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-    .chip {
-      display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--sec);
-      padding:4px 9px; border-radius:5px; border:1px solid var(--border); background:var(--bg);
-      white-space:nowrap;
+    .hud-orbit-inner {
+      position:absolute; left:50%; top:46%; transform:translate(-50%,-50%);
+      width:min(380px, 64vw); height:min(380px, 64vw); border-radius:50%;
+      border:1px dashed rgba(216,121,48,0.12); pointer-events:none;
+      animation: orbit-spin 42s linear infinite;
     }
-    .chip.ok { border-color:rgba(16,185,129,0.55); color:var(--ok); }
-    .chip.warn { border-color:rgba(245,158,11,0.55); color:var(--warn); }
-    .chip.cyan { border-color:rgba(34,211,238,0.55); color:var(--cyan); }
+    @keyframes orbit-spin { from { transform:translate(-50%,-50%) rotate(0deg); } to { transform:translate(-50%,-50%) rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .hud-orbit-inner { animation:none; } }
 
-    /* Buttons & Inputs */
+    /* Top HUD Corner Telemetry (TheFriday Top-Left + Top-Right Callouts) */
+    .hud-top {
+      position:relative; z-index:20;
+      display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px;
+      padding:16px 22px 8px;
+    }
+    .hud-status { display:flex; align-items:center; gap:10px; }
+    .status-dot { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:0 0 9px; }
+    .status-dot.ready { background:var(--ok-border); }
+    .status-dot.live { background:var(--cyan); }
+    .hud-kicker { font-size:10px; font-weight:700; letter-spacing:0.12em; color:var(--cyan); text-transform:uppercase; }
+    .hud-online { font-size:12px; font-weight:700; letter-spacing:0.06em; color:var(--text); margin-top:1px; }
+    .hud-chips { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-left:8px; }
+    .chip {
+      font-size:11px; color:var(--sec); padding:3px 8px; border-radius:4px;
+      border:1px solid var(--border); background:rgba(10,15,23,0.85); white-space:nowrap;
+    }
+    .chip.ok { border-color:rgba(16,185,129,0.5); color:var(--ok); }
+    .chip.warn { border-color:rgba(217,119,6,0.5); color:var(--warn); }
+    .chip.cyan { border-color:rgba(34,211,238,0.5); color:var(--cyan); }
+
+    .hud-right { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
     .btn {
       display:inline-flex; align-items:center; justify-content:center; gap:6px;
-      padding:8px 12px; border-radius:6px; border:1px solid var(--border-ctl);
-      background:var(--elev); color:var(--text); font-family:inherit; font-size:12.5px; font-weight:600;
+      padding:7px 11px; border-radius:7px; border:1px solid var(--border-ctl);
+      background:var(--surface); color:var(--text); font-family:inherit; font-size:12px; font-weight:600;
       white-space:nowrap; transition:background 0.14s ease, border-color 0.14s ease;
     }
-    .btn:hover:not(:disabled) { background:#1a2433; border-color:#64748b; }
-    .btn:active:not(:disabled) { transform:translateY(1px); }
-    .btn.primary { background:var(--cyan); border-color:var(--cyan); color:var(--cyan-ink); }
+    .btn:hover:not(:disabled) { background:#151f2e; border-color:#64748b; }
+    .btn.active { border-color:var(--cyan); color:var(--cyan); background:rgba(34,211,238,0.1); }
+    .btn.primary { background:var(--cyan); border-color:var(--cyan); color:var(--cyan-ink); font-weight:700; }
     .btn.primary:hover:not(:disabled) { filter:brightness(1.08); }
-    .btn.danger { background:var(--bad-bg); border-color:#dc2626; color:#fee2e2; }
-    .btn.danger:hover:not(:disabled) { background:#991b1b; }
-    .btn.sm { padding:5px 10px; font-size:11.5px; }
+    .btn.end-call {
+      background:var(--bad-bg); border-color:var(--bad-border); color:#fee2e2;
+      font-weight:700; letter-spacing:0.06em; text-transform:uppercase;
+    }
+    .btn.end-call:hover:not(:disabled) { background:#7f1d1d; }
+    .btn.sm { padding:5px 9px; font-size:11px; }
 
-    input[type="text"], select {
-      background:var(--bg); border:1px solid var(--border-ctl); color:var(--text);
-      border-radius:6px; padding:8px 10px; font-family:inherit; font-size:12.5px; min-height:34px;
+    select, input[type="text"] {
+      background:var(--surface); border:1px solid var(--border-ctl); color:var(--text);
+      border-radius:7px; padding:6px 9px; font-family:inherit; font-size:12px; min-height:32px;
     }
 
-    /* Main Workspace Layout */
-    .shell { max-width:1440px; margin:0 auto; padding:18px 20px 28px; display:flex; flex-direction:column; gap:16px; }
-    .warn-banner {
-      padding:10px 14px; border-radius:8px; border:1px solid #d97706;
-      background:rgba(217,119,6,0.1); color:var(--warn); font-size:12.5px;
-      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
+    .warn-bar {
+      position:relative; z-index:20; margin:0 22px; padding:6px 12px; border-radius:6px;
+      border:1px solid #d97706; background:rgba(217,119,6,0.1); color:var(--warn);
+      font-size:11.5px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;
     }
-    .grid-main { display:grid; grid-template-columns:1.18fr 0.82fr; gap:16px; align-items:stretch; }
-    @media (max-width:1040px) { .grid-main { grid-template-columns:1fr; } }
 
-    .panel {
-      background:var(--surface); border:1px solid var(--border); border-radius:10px;
-      display:flex; flex-direction:column; overflow:hidden;
+    /* Center Stage: Giant TheFriday Aura / Bar Visualizer + Toggleable Chat Stream */
+    .hud-center {
+      position:relative; z-index:10; flex:1; min-height:0;
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      padding:8px 18px;
     }
-    .panel-head {
-      padding:12px 15px; border-bottom:1px solid var(--border);
-      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+    .viz-frame {
+      position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+      transition: transform 0.28s ease;
     }
-    .panel-title { font-size:13.5px; font-weight:700; color:var(--text); }
-    .panel-sub { font-size:11.5px; color:var(--muted); margin-top:2px; }
-
-    /* TheFriday Hero Audio Stage (single focused aura glow) */
-    .voice-stage {
-      padding:14px 16px; border-bottom:1px solid var(--border); background:var(--bg);
-      display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;
-    }
-    .stage-visual { display:flex; align-items:center; gap:14px; min-width:0; }
+    .hud-center.chat-open .viz-frame { transform:scale(0.68); margin-top:-8px; margin-bottom:-24px; }
     #auraCanvas {
-      width:140px; height:58px; display:block; border-radius:8px;
-      background:#06090e; border:1px solid var(--border);
-      box-shadow: 0 0 22px rgba(34, 211, 238, 0.14);
+      width:min(320px, 68vw); height:min(260px, 34svh); display:block;
+      border-radius:50%; filter: drop-shadow(0 0 36px rgba(34, 211, 238, 0.22));
     }
-    #auraCanvas.live {
-      border-color:rgba(34, 211, 238, 0.55);
-      box-shadow: 0 0 28px rgba(34, 211, 238, 0.28);
+    #barStage {
+      display:none; width:min(320px, 74vw); height:min(220px, 28svh);
+      align-items:center; justify-content:center; gap:18px;
     }
-    .stage-meta { display:flex; flex-direction:column; gap:5px; }
-    .stage-title { font-size:12.5px; font-weight:600; color:var(--text); display:flex; align-items:center; gap:8px; }
-    .mode-switch { display:inline-flex; gap:4px; }
-    .mode-btn {
-      background:transparent; border:1px solid var(--border); color:var(--muted);
-      border-radius:4px; padding:2px 7px; font-size:10.5px; font-weight:600;
+    #barStage.show { display:flex; }
+    .hero-bar {
+      width:28px; height:42px; border-radius:999px; background:#f8fafc;
+      box-shadow: 0 0 22px rgba(248, 250, 252, 0.28);
+      transition: height 0.08s linear, opacity 0.15s ease;
     }
-    .mode-btn.active { border-color:var(--cyan); color:var(--cyan); background:rgba(34,211,238,0.08); }
+    .stage-caption {
+      margin-top:4px; font-size:11px; letter-spacing:0.2em; text-transform:uppercase;
+      color:var(--cyan); text-align:center;
+    }
 
-    /* Transcript Feed (flattened rows, no stacked boxes) */
-    .chat-feed {
-      padding:12px 16px; height:250px; overflow-y:auto; display:flex; flex-direction:column; gap:10px;
-      background:var(--bg);
+    /* Transcript Stream (overlays middle calmly when chat is toggled open, matching AgentSessionView_01) */
+    .chat-overlay {
+      display:none; width:100%; max-width:720px; flex:1; min-height:0;
+      overflow-y:auto; padding:8px 12px; margin-top:6px;
+      flex-direction:column; gap:10px;
     }
-    .msg {
-      padding:9px 12px; border-radius:6px; font-size:13px; line-height:1.5; max-width:92%;
-    }
+    .hud-center.chat-open .chat-overlay { display:flex; }
+    .msg { padding:10px 14px; border-radius:8px; font-size:13px; line-height:1.5; max-width:90%; }
     .msg.agent {
-      align-self:flex-start; background:var(--surface); border-left:2px solid var(--cyan);
-      color:var(--text);
+      align-self:flex-start; background:rgba(10,15,23,0.92);
+      border-left:2px solid var(--cyan); color:var(--text);
     }
     .msg.user {
-      align-self:flex-end; background:var(--elev); border:1px solid var(--border-ctl);
-      color:var(--text);
+      align-self:flex-end; background:rgba(17,24,36,0.92);
+      border:1px solid var(--border-ctl); color:var(--text);
     }
-    .msg-meta {
-      font-size:10.5px; color:var(--muted); margin-top:5px; display:flex; flex-wrap:wrap; gap:10px;
-    }
+    .msg-meta { font-size:10.5px; color:var(--muted); margin-top:4px; display:flex; flex-wrap:wrap; gap:10px; }
 
     .confirm-bar {
-      margin:8px 14px 0; padding:10px 12px; border-radius:6px;
-      background:rgba(217,119,6,0.12); border:1px solid #d97706;
-      display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12.5px;
+      width:100%; max-width:720px; margin:6px auto 0; padding:8px 12px; border-radius:7px;
+      background:rgba(217,119,6,0.14); border:1px solid #d97706;
+      display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px;
     }
 
-    /* Floating TheFriday Control Dock (single glass accent per antislop dose cap) */
-    .dock-wrap { padding:12px 14px; border-top:1px solid var(--border); background:var(--surface); }
+    /* Bottom TheFriday Control Dock (Single glass surface per antislop dose cap) */
+    .dock-region {
+      position:relative; z-index:25; padding:0 18px 18px;
+      display:flex; flex-direction:column; align-items:center; gap:8px;
+    }
+    .pre-hint {
+      font-size:10.5px; font-weight:700; letter-spacing:0.22em; text-transform:uppercase;
+      color:var(--muted); text-align:center;
+    }
     .control-dock {
-      display:flex; flex-wrap:wrap; align-items:center; gap:8px;
-      padding:8px 10px; border-radius:9px; border:1px solid var(--border-ctl);
-      background:rgba(13, 18, 25, 0.85); backdrop-filter:blur(10px);
+      width:100%; max-width:920px;
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+      padding:9px 12px; border-radius:14px; border:1px solid rgba(34,211,238,0.28);
+      background:rgba(10, 15, 23, 0.86); backdrop-filter:blur(12px);
+      box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.55);
     }
-    .control-dock input[type="text"] {
-      flex:1 1 200px; min-width:0; border-color:transparent; background:transparent; padding:6px 6px;
+    .dock-group { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .dock-input-form {
+      flex:1 1 220px; display:flex; align-items:center; gap:6px; min-width:0;
     }
-    .control-dock input[type="text"]:focus-visible { outline:none; }
-    .control-dock:focus-within { border-color:var(--cyan); }
+    .dock-input-form input[type="text"] {
+      flex:1; min-width:0; background:var(--bg); border:1px solid var(--border-ctl);
+    }
 
-    /* Background Queue (flat hairline list, no card-inside-card nesting) */
-    .task-form { padding:12px 14px; border-bottom:1px solid var(--border); display:flex; gap:8px; flex-wrap:wrap; }
-    .task-form input[type="text"] { flex:1 1 140px; min-width:0; }
-    .task-list { height:358px; overflow-y:auto; background:var(--bg); }
-    .task-row {
-      padding:12px 15px; border-bottom:1px solid var(--border);
-      display:flex; flex-direction:column; gap:5px;
+    /* Slide-Over Drawers for Background Queue & Operations Governance */
+    .drawer-backdrop {
+      display:none; position:fixed; inset:0; z-index:50; background:rgba(4,6,10,0.68);
     }
-    .task-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .drawer-backdrop.open { display:block; }
+    .drawer {
+      position:fixed; top:0; right:0; bottom:0; width:min(540px, 96vw); z-index:60;
+      background:var(--surface); border-left:1px solid var(--border-ctl);
+      display:flex; flex-direction:column;
+      transform:translateX(100%); transition:transform 0.22s ease;
+    }
+    .drawer.open { transform:translateX(0); }
+    @media (prefers-reduced-motion: reduce) { .drawer { transition:none; } }
+    .drawer-head {
+      padding:14px 16px; border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+    }
+    .drawer-body { flex:1; min-height:0; overflow-y:auto; background:var(--bg); }
+    .task-form { padding:12px 16px; border-bottom:1px solid var(--border); background:var(--surface); display:flex; gap:8px; flex-wrap:wrap; }
+    .task-form input { flex:1 1 140px; min-width:0; }
+    .row-item { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:5px; }
+    .row-flex {
+      padding:12px 16px; border-bottom:1px solid var(--border);
+      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+    }
     .st-pill {
       font-size:10px; font-weight:700; padding:2px 7px; border-radius:4px; text-transform:uppercase;
       letter-spacing:0.05em; border:1px solid transparent; white-space:nowrap;
@@ -294,177 +366,188 @@ def render_dashboard_html():
     .st-running { border-color:var(--cyan); color:var(--cyan); }
     .st-done { border-color:var(--ok-border); color:var(--ok); }
     .st-failed, .st-cancelled { border-color:#dc2626; color:var(--bad); }
-    .task-result {
-      font-size:12px; color:var(--sec); white-space:pre-wrap; line-height:1.45;
-      padding-left:10px; border-left:2px solid var(--border); margin-top:2px;
-    }
-    details summary { font-size:11px; color:var(--muted); margin-top:2px; }
-    pre {
-      margin:6px 0 0; font-size:11px; overflow-x:auto; color:var(--sec);
-      background:var(--surface); padding:8px; border-radius:6px; border:1px solid var(--border);
-    }
-
-    /* Operations Tabs */
-    .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+    .task-result { font-size:12px; color:var(--sec); white-space:pre-wrap; padding-left:10px; border-left:2px solid var(--border); }
+    .tabs { display:flex; flex-wrap:wrap; gap:6px; padding:10px 16px; border-bottom:1px solid var(--border); background:var(--surface); }
     .tab {
       background:transparent; border:1px solid transparent; color:var(--muted);
-      padding:6px 10px; border-radius:6px; font-size:12px; font-weight:600; white-space:nowrap;
+      padding:5px 9px; border-radius:6px; font-size:11.5px; font-weight:600; white-space:nowrap;
     }
-    .tab:hover { color:var(--text); background:rgba(255,255,255,0.04); }
     .tab.active { border-color:var(--cyan); color:var(--cyan); background:rgba(34,211,238,0.08); }
-    .ops-body { min-height:220px; max-height:360px; overflow-y:auto; background:var(--bg); }
-    .ops-row {
-      padding:12px 16px; border-bottom:1px solid var(--border);
-      display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
-    }
-    .ops-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:1px; background:var(--border); }
-    .kv { padding:12px 16px; background:var(--bg); }
+    .kv { padding:12px 16px; border-bottom:1px solid var(--border); }
     .kv .k { font-size:11px; color:var(--muted); font-weight:600; }
     .kv .v { font-size:13px; color:var(--text); margin-top:4px; word-break:break-word; }
     .empty-state { padding:24px 16px; color:var(--muted); font-size:12.5px; line-height:1.5; }
     .empty-state strong { color:var(--sec); display:block; margin-bottom:4px; }
+    details summary { font-size:11px; color:var(--muted); }
+    pre { margin:6px 0 0; font-size:11px; overflow-x:auto; color:var(--sec); background:var(--surface); padding:8px; border-radius:6px; border:1px solid var(--border); }
+
+    @media (max-width:760px) {
+      .hud-top { padding:12px 14px 4px; }
+      .hud-chips { display:none; }
+      .dock-region { padding:0 10px 12px; }
+      .control-dock { padding:8px 10px; border-radius:12px; }
+    }
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="state-dot" id="healthDot" aria-hidden="true"></span>
-      <span class="brand-title">IZGIV</span>
-      <span class="mono panel-sub" id="uptimeChip">uptime 0s</span>
-    </div>
+  <div class="hud-shell">
+    <div class="hud-orbit" aria-hidden="true"></div>
+    <div class="hud-orbit-inner" aria-hidden="true"></div>
 
-    <div class="telemetry">
-      <span class="chip cyan mono" id="modelsChip">models: checking</span>
-      <span class="chip mono" id="queueChip">tasks: 0 queued</span>
-      <span class="chip mono" id="selfPingChip">self-ping: standby</span>
-      <span class="chip mono" id="voiceChip">livekit: checking</span>
-      <button type="button" class="btn sm" id="logoutBtn" style="display:none;" onclick="doLogout()">Lock</button>
-    </div>
-  </header>
+    <!-- Top Corner HUD Status + Drawer Triggers -->
+    <header class="hud-top">
+      <div class="hud-status">
+        <span class="status-dot" id="healthDot" aria-hidden="true"></span>
+        <div>
+          <div class="hud-kicker mono">izgiv Status</div>
+          <div class="hud-online mono" id="hudStatusText">SYSTEMS ONLINE</div>
+        </div>
+        <div class="hud-chips">
+          <span class="chip cyan mono" id="modelsChip">models: checking</span>
+          <span class="chip mono" id="selfPingChip">self-ping: standby</span>
+          <span class="chip mono" id="voiceChip">livekit: checking</span>
+          <span class="chip mono" id="uptimeChip">0s</span>
+        </div>
+      </div>
 
-  <main class="shell">
-    <div id="authWarnBanner" class="warn-banner" style="display:none;" role="status">
-      <span><strong>Unauthenticated Local Mode:</strong> Set <code>DASHBOARD_PASSWORD</code> before exposing publicly or deploying to Render.</span>
+      <div class="hud-right">
+        <button type="button" class="btn sm" id="tasksBtn" onclick="openDrawer('tasks')">
+          <span>Tasks</span>
+          <span class="chip mono" id="queueCountBadge" style="padding:1px 6px;">0</span>
+        </button>
+        <button type="button" class="btn sm" id="opsBtn" onclick="openDrawer('ops')">
+          <span>Ops &amp; Render</span>
+          <span class="chip mono" id="draftCount" style="padding:1px 6px;">0</span>
+        </button>
+        <button type="button" class="btn sm" id="logoutBtn" style="display:none;" onclick="doLogout()">Lock</button>
+      </div>
+    </header>
+
+    <div id="authWarnBanner" class="warn-bar" style="display:none;" role="status">
+      <span><strong>Unauthenticated Local Mode:</strong> Set <code>DASHBOARD_PASSWORD</code> before deploying to Render.</span>
       <span class="mono">AUTO_SEND=0 &middot; FILE_ROOT jailed</span>
     </div>
 
-    <div class="grid-main">
-      <!-- Left: izgiv Voice & Live Session -->
-      <section class="panel" aria-labelledby="voiceHeading">
-        <div class="panel-head">
-          <div>
-            <h1 class="panel-title" id="voiceHeading" style="margin:0;">izgiv Voice &amp; Live Turn Console</h1>
-            <div class="panel-sub">Real-time voice + text session decoupled from the background task worker</div>
-          </div>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <label for="presetSelect" class="sr-only">System prompt preset</label>
-            <select id="presetSelect">
-              <option value="izgiv">Preset: izgiv</option>
-              <option value="analyst">Preset: analyst</option>
-              <option value="concise">Preset: concise</option>
-            </select>
-            <label for="voiceSelect" class="sr-only">Voice persona</label>
-            <select id="voiceSelect">
-              <option value="Aoede">Voice: Aoede</option>
-              <option value="Puck">Voice: Puck</option>
-              <option value="Charon">Voice: Charon</option>
-              <option value="Kore">Voice: Kore</option>
-              <option value="Fenrir">Voice: Fenrir</option>
-            </select>
-          </div>
+    <!-- Main Focal Stage: Giant WebGL Aura / 5-Bar Equalizer + Toggleable Transcript -->
+    <main class="hud-center" id="hudCenter">
+      <h1 class="sr-only">izgiv Voice &amp; Agent Command Console</h1>
+      <div class="viz-frame">
+        <canvas id="auraCanvas" width="440" height="360" aria-label="izgiv live audio aura visualizer"></canvas>
+        <div id="barStage" aria-label="izgiv 5-bar voice equalizer">
+          <div class="hero-bar"></div>
+          <div class="hero-bar"></div>
+          <div class="hero-bar"></div>
+          <div class="hero-bar"></div>
+          <div class="hero-bar"></div>
+        </div>
+        <div class="stage-caption mono" id="voiceStateChip">standby</div>
+      </div>
+
+      <div class="chat-overlay" id="chatFeed" role="log" aria-live="polite" aria-label="Conversation transcript">
+        <div class="msg agent">
+          Systems online. Speak via Start Call or type below — queued background tasks execute independently without blocking voice turns.
+          <div class="msg-meta mono"><span>policy: AUTO_SEND=0</span><span>shell: disabled</span><span>turn bridge: ready</span></div>
+        </div>
+      </div>
+
+      <div id="confirmBar" class="confirm-bar" style="display:none;">
+        <span id="confirmText">Pending confirmation</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn sm primary" onclick="sendTurn('yes')">Confirm</button>
+          <button type="button" class="btn sm end-call" onclick="sendTurn('cancel')">Cancel</button>
+        </div>
+      </div>
+      <div id="lkAudioMount" style="display:none;"></div>
+    </main>
+
+    <!-- Bottom TheFriday Control Bar Dock -->
+    <footer class="dock-region">
+      <div class="pre-hint mono" id="preHint">izgiv is listening &mdash; ask a question or delegate a background task</div>
+      <div class="control-dock">
+        <div class="dock-group">
+          <button type="button" class="btn sm" id="micBtn" onclick="toggleMic()">Mic</button>
+          <button type="button" class="btn sm" id="muteBtn" style="display:none;" onclick="toggleCallMute()">Mute</button>
+          <button type="button" class="btn sm" id="ttsBtn" onclick="toggleTts()">TTS: Off</button>
+          <button type="button" class="btn sm" id="chatToggleBtn" aria-expanded="false" onclick="toggleChat()">Transcript</button>
         </div>
 
-        <div class="voice-stage">
-          <div class="stage-visual">
-            <canvas id="auraCanvas" width="280" height="116" aria-label="Live audio visualizer"></canvas>
-            <div class="stage-meta">
-              <div class="stage-title">
-                <span>Live Audio Stage</span>
-                <span class="chip mono" id="voiceStateChip">standby</span>
-              </div>
-              <div class="mode-switch" role="group" aria-label="Visualizer style">
-                <button type="button" class="mode-btn active" data-vmode="aura" onclick="setVizMode('aura')">Aura</button>
-                <button type="button" class="mode-btn" data-vmode="bars" onclick="setVizMode('bars')">Wave</button>
-                <button type="button" class="mode-btn" data-vmode="radial" onclick="setVizMode('radial')">Radial</button>
-              </div>
-            </div>
-          </div>
-          <div id="lkAudioMount" style="display:none;"></div>
-        </div>
-
-        <div class="chat-feed" id="chatFeed" role="log" aria-live="polite" aria-label="Conversation transcript">
-          <div class="msg agent">
-            Ready. Ask a question directly or queue a multi-step job for the background subagent — voice turns continue without waiting on background jobs.
-            <div class="msg-meta mono"><span>policy: AUTO_SEND=0</span><span>shell: disabled</span><span>turn bridge: ready</span></div>
-          </div>
-        </div>
-
-        <div id="confirmBar" class="confirm-bar" style="display:none;">
-          <span id="confirmText">Pending confirmation</span>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="btn sm primary" onclick="sendTurn('yes')">Confirm</button>
-            <button type="button" class="btn sm danger" onclick="sendTurn('cancel')">Cancel</button>
-          </div>
-        </div>
-
-        <div class="dock-wrap">
-          <form class="control-dock" onsubmit="event.preventDefault(); sendTurn();">
-            <label for="turnInput" class="sr-only">Message to izgiv</label>
-            <input id="turnInput" type="text" placeholder="Ask izgiv or say 'Queue research on...'" autocomplete="off" />
-            <button type="button" class="btn sm" id="micBtn" onclick="toggleMic()">Mic</button>
-            <button type="button" class="btn sm" id="ttsBtn" onclick="toggleTts()">TTS: Off</button>
-            <button type="button" class="btn sm primary" id="callBtn" onclick="toggleVoiceCall()">Start Call</button>
-            <button type="button" class="btn sm" id="muteBtn" style="display:none;" onclick="toggleCallMute()">Mute</button>
-            <button type="submit" class="btn sm" id="sendTurnBtn">Send</button>
-          </form>
-        </div>
-      </section>
-
-      <!-- Right: Background Task Subagent Queue -->
-      <section class="panel" aria-labelledby="queueHeading">
-        <div class="panel-head">
-          <div>
-            <h2 class="panel-title" id="queueHeading" style="margin:0;">Background Subagent Queue</h2>
-            <div class="panel-sub">Non-blocking worker thread running bounded loop.run() with persisted step traces</div>
-          </div>
-          <span class="mono panel-sub" id="workerStateLabel">worker: standby</span>
-        </div>
-
-        <form class="task-form" onsubmit="event.preventDefault(); enqueueNewTask();">
-          <label for="taskTitle" class="sr-only">Task title</label>
-          <input id="taskTitle" type="text" placeholder="Task title (optional)" style="max-width:170px;" />
-          <label for="taskGoal" class="sr-only">Background task goal</label>
-          <input id="taskGoal" type="text" placeholder="Describe background job to execute..." required />
-          <button type="submit" class="btn primary sm" id="enqueueBtn">Queue Task</button>
+        <form class="dock-input-form" onsubmit="event.preventDefault(); sendTurn();">
+          <label for="turnInput" class="sr-only">Message to izgiv</label>
+          <input id="turnInput" type="text" placeholder="Ask izgiv or say 'Queue research on...'" autocomplete="off" />
+          <button type="submit" class="btn sm" id="sendTurnBtn">Send</button>
         </form>
 
-        <div class="task-list" id="taskList"></div>
-      </section>
+        <div class="dock-group">
+          <label for="vizSelect" class="sr-only">Visualizer style</label>
+          <select id="vizSelect" onchange="setVizMode(this.value)">
+            <option value="aura">Viz: Aura</option>
+            <option value="bars">Viz: Bars</option>
+            <option value="radial">Viz: Radial</option>
+          </select>
+          <label for="presetSelect" class="sr-only">System prompt preset</label>
+          <select id="presetSelect">
+            <option value="izgiv">Preset: izgiv</option>
+            <option value="analyst">Preset: analyst</option>
+            <option value="concise">Preset: concise</option>
+          </select>
+          <label for="voiceSelect" class="sr-only">Voice persona</label>
+          <select id="voiceSelect">
+            <option value="Aoede">Aoede</option>
+            <option value="Puck">Puck</option>
+            <option value="Charon">Charon</option>
+            <option value="Kore">Kore</option>
+            <option value="Fenrir">Fenrir</option>
+          </select>
+          <button type="button" class="btn sm primary" id="callBtn" onclick="toggleVoiceCall()">Start Call</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Slide-Over Drawer: Background Subagent Queue OR Operations Governance -->
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+  <aside class="drawer" id="sideDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <div>
+        <div class="hud-online" id="drawerTitle">Background Subagent Queue</div>
+        <div class="mono" style="font-size:11px;color:var(--muted);" id="drawerSub">Non-blocking worker thread</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="btn sm" onclick="refreshState()">Refresh</button>
+        <button type="button" class="btn sm" onclick="closeDrawer()">Close</button>
+      </div>
     </div>
 
-    <!-- Bottom: Operations & Governance -->
-    <section class="panel" aria-labelledby="opsHeading">
-      <div class="panel-head">
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <h2 class="panel-title" id="opsHeading" style="margin:0;">Operations &amp; Outbound Queue</h2>
-          <div class="tabs" role="tablist" aria-label="Operations sections">
-            <button type="button" role="tab" aria-selected="true" class="tab active" data-tab="drafts" onclick="switchTab('drafts')">Outbound Queue (<span id="draftCount">0</span>)</button>
-            <button type="button" role="tab" aria-selected="false" class="tab" data-tab="jobs" onclick="switchTab('jobs')">Jobs &amp; Self-Ping</button>
-            <button type="button" role="tab" aria-selected="false" class="tab" data-tab="workspace" onclick="switchTab('workspace')">Notes &amp; Files</button>
-            <button type="button" role="tab" aria-selected="false" class="tab" data-tab="events" onclick="switchTab('events')">Audit Ledger</button>
-            <button type="button" role="tab" aria-selected="false" class="tab" data-tab="render" onclick="switchTab('render')">Render Hosting</button>
-          </div>
-        </div>
-        <button type="button" class="btn sm" onclick="refreshState()">Refresh</button>
+    <div id="tasksDrawerPane" style="display:none;flex-direction:column;flex:1;min-height:0;">
+      <form class="task-form" onsubmit="event.preventDefault(); enqueueNewTask();">
+        <label for="taskTitle" class="sr-only">Task title</label>
+        <input id="taskTitle" type="text" placeholder="Task title (optional)" style="max-width:155px;" />
+        <label for="taskGoal" class="sr-only">Background task goal</label>
+        <input id="taskGoal" type="text" placeholder="Describe background job to execute..." required />
+        <button type="submit" class="btn primary sm" id="enqueueBtn">Queue Task</button>
+      </form>
+      <div class="drawer-body" id="taskList"></div>
+    </div>
+
+    <div id="opsDrawerPane" style="display:none;flex-direction:column;flex:1;min-height:0;">
+      <div class="tabs" role="tablist" aria-label="Operations sections">
+        <button type="button" role="tab" aria-selected="true" class="tab active" data-tab="drafts" onclick="switchTab('drafts')">Outbound (<span id="opsDraftCount">0</span>)</button>
+        <button type="button" role="tab" aria-selected="false" class="tab" data-tab="jobs" onclick="switchTab('jobs')">Jobs &amp; Self-Ping</button>
+        <button type="button" role="tab" aria-selected="false" class="tab" data-tab="workspace" onclick="switchTab('workspace')">Notes &amp; Files</button>
+        <button type="button" role="tab" aria-selected="false" class="tab" data-tab="events" onclick="switchTab('events')">Audit</button>
+        <button type="button" role="tab" aria-selected="false" class="tab" data-tab="render" onclick="switchTab('render')">Render</button>
       </div>
-      <div class="ops-body" id="opsBody"></div>
-    </section>
-  </main>
+      <div class="drawer-body" id="opsBody"></div>
+    </div>
+  </aside>
 
   <script>
     let state = null;
+    let activeDrawer = null;
+    let lastDrawerTrigger = null;
     let activeTab = "drafts";
     let vizMode = "aura";
+    let chatOpen = false;
     let ttsEnabled = false;
     let recog = null;
     let listening = false;
@@ -477,24 +560,136 @@ def render_dashboard_html():
     let analyserBins = null;
     let vizPhase = 0;
 
+    // WebGL Aura Shader ported cleanly from TheFriday/agent-audio-visualizer-aura.tsx
+    let gl = null;
+    let glProg = null;
+    let glUniforms = {};
+    let ctx2d = null;
+    let startTimeMs = performance.now();
+
     const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
     }
 
-    function setVizMode(mode) {
-      vizMode = mode;
-      document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.vmode === mode));
-      drawVisualizerFrame(true);
+    function initAuraShader() {
+      const canvas = document.getElementById("auraCanvas");
+      if (!canvas) return false;
+      const ctx = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: true });
+      if (!ctx) {
+        ctx2d = canvas.getContext("2d");
+        return false;
+      }
+
+      const vsSrc = `
+        attribute vec2 aPos;
+        void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+      `;
+      const fsSrc = `
+        precision mediump float;
+        uniform vec2 iResolution;
+        uniform float iTime;
+        uniform float uSpeed;
+        uniform float uScale;
+        uniform float uFrequency;
+        uniform float uAmplitude;
+        uniform float uMix;
+        uniform vec3 uColor;
+        const float TAU = 6.283185;
+        vec2 turb(vec2 pos, float t, float it) {
+          mat2 rotation = mat2(0.6, -0.25, 0.25, 0.9);
+          mat2 layerRotation = mat2(0.6, -0.8, 0.8, 0.6);
+          float frequency = mix(2.0, 12.0, uFrequency);
+          float amplitude = uAmplitude;
+          float animTime = t * 0.14 * uSpeed;
+          for (int i = 0; i < 4; i++) {
+            vec2 rpos = pos * rotation;
+            vec2 wave = sin(frequency * rpos + float(i) * animTime + it);
+            pos += (amplitude / frequency) * rotation[0] * wave;
+            rotation *= layerRotation;
+            amplitude *= mix(1.0, max(wave.x, wave.y), 0.12);
+            frequency *= 1.4;
+          }
+          return pos;
+        }
+        void main() {
+          vec2 uv = gl_FragCoord.xy / iResolution.xy;
+          vec2 pos = uv - 0.5;
+          pos.x *= iResolution.x / iResolution.y;
+          float t = iTime * 0.6;
+          vec3 pp = vec3(0.0);
+          vec3 bloom = vec3(0.0);
+          vec2 prevPos = turb(pos, t, -0.05);
+          for (float i = 1.0; i <= 20.0; i++) {
+            float iter = i / 20.0;
+            vec2 st = turb(pos, t, iter * 3.8);
+            float d = abs(length(st) - uScale);
+            float pd = distance(st, prevPos);
+            prevPos = st;
+            float dyn = exp2(pd * 2.0 * 1.4427) - 1.0;
+            float ds = smoothstep(0.0, 0.015 + max(dyn, 0.002), d);
+            vec3 c = mix(uColor, vec3(0.45, 0.92, 1.0), iter * 0.35);
+            pp += (ds - 1.0) * c;
+            bloom += clamp(1.0 / max(d + dyn, 0.004), 0.0, 120.0) * c;
+          }
+          pp *= 0.05;
+          bloom = bloom / (bloom + 450.0);
+          vec3 col = (-pp + bloom * 1.65) * 1.2;
+          col = (col * 3.6) / (1.0 + col * 3.6);
+          float a = clamp(dot(col, vec3(0.299, 0.587, 0.114)) * uMix, 0.0, 1.0);
+          gl_FragColor = vec4(col * uMix, a);
+        }
+      `;
+
+      function compile(type, src) {
+        const sh = ctx.createShader(type);
+        ctx.shaderSource(sh, src);
+        ctx.compileShader(sh);
+        if (!ctx.getShaderParameter(sh, ctx.COMPILE_STATUS)) return null;
+        return sh;
+      }
+      const vs = compile(ctx.VERTEX_SHADER, vsSrc);
+      const fs = compile(ctx.FRAGMENT_SHADER, fsSrc);
+      if (!vs || !fs) return false;
+      const prog = ctx.createProgram();
+      ctx.attachShader(prog, vs);
+      ctx.attachShader(prog, fs);
+      ctx.linkProgram(prog);
+      if (!ctx.getProgramParameter(prog, ctx.LINK_STATUS)) return false;
+
+      ctx.useProgram(prog);
+      const buf = ctx.createBuffer();
+      ctx.bindBuffer(ctx.ARRAY_BUFFER, buf);
+      ctx.bufferData(ctx.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), ctx.STATIC_DRAW);
+      const loc = ctx.getAttribLocation(prog, "aPos");
+      ctx.enableVertexAttribArray(loc);
+      ctx.vertexAttribPointer(loc, 2, ctx.FLOAT, false, 0, 0);
+
+      gl = ctx;
+      glProg = prog;
+      ["iResolution", "iTime", "uSpeed", "uScale", "uFrequency", "uAmplitude", "uMix", "uColor"].forEach(n => {
+        glUniforms[n] = ctx.getUniformLocation(prog, n);
+      });
+      return true;
     }
 
-    function drawVisualizerFrame(forceOnce) {
-      const c = document.getElementById("auraCanvas");
-      if (!c) return;
-      const ctx = c.getContext("2d");
-      const w = c.width, h = c.height, cx = w / 2, cy = h / 2;
+    function setVizMode(mode) {
+      vizMode = mode;
+      const sel = document.getElementById("vizSelect");
+      if (sel && sel.value !== mode) sel.value = mode;
+      const aura = document.getElementById("auraCanvas");
+      const bars = document.getElementById("barStage");
+      if (mode === "bars") {
+        aura.style.display = "none";
+        bars.classList.add("show");
+      } else {
+        aura.style.display = "block";
+        bars.classList.remove("show");
+      }
+    }
 
+    function renderVisualLoop() {
       let energy = 0;
       if (analyser && analyserBins) {
         analyser.getByteFrequencyData(analyserBins);
@@ -502,75 +697,88 @@ def render_dashboard_html():
         for (let i = 0; i < analyserBins.length; i++) sum += analyserBins[i];
         energy = sum / Math.max(1, analyserBins.length * 255);
       } else if (callActive && !callMuted) {
-        energy = 0.22 + 0.1 * Math.sin(vizPhase * 3.1);
+        energy = 0.25 + 0.14 * Math.sin(vizPhase * 2.8);
       }
 
-      ctx.fillStyle = "#06090e";
-      ctx.fillRect(0, 0, w, h);
-
-      const glowAlpha = callActive ? (0.35 + energy * 0.55) : 0.18;
-      if (vizMode === "aura") {
-        // Concentric TheFriday-inspired cyan aura & arc-reactor core
-        const rBase = 20 + energy * 24;
-        const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rBase * 2.1);
-        g.addColorStop(0, "rgba(34, 211, 238, " + (glowAlpha * 0.95).toFixed(2) + ")");
-        g.addColorStop(0.55, "rgba(34, 211, 238, " + (glowAlpha * 0.3).toFixed(2) + ")");
-        g.addColorStop(1, "rgba(6, 9, 14, 0)");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rBase * 2.1, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = callActive ? "rgba(34, 211, 238, 0.85)" : "rgba(148, 163, 184, 0.45)";
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([8, 5]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, rBase + 10, vizPhase, vizPhase + Math.PI * 1.65);
-        ctx.stroke();
-
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, 10 + energy * 7, 0, Math.PI * 2);
-        ctx.fillStyle = callActive ? "#22d3ee" : "#64748b";
-        ctx.fill();
-      } else if (vizMode === "bars") {
-        const count = 16;
-        const gap = 8;
-        const barW = 5;
-        const startX = cx - ((count * barW + (count - 1) * gap) / 2);
-        for (let i = 0; i < count; i++) {
-          const bin = analyserBins ? analyserBins[i % analyserBins.length] / 255 : (callActive ? (0.25 + 0.55 * Math.abs(Math.sin(vizPhase * 2 + i * 0.45))) : 0.08);
-          const bh = Math.max(8, Math.round(bin * (h - 24)));
-          const x = startX + i * (barW + gap);
-          const y = cy - bh / 2;
-          ctx.fillStyle = callActive ? "#22d3ee" : "#475569";
-          ctx.beginPath();
-          ctx.roundRect(x, y, barW, bh, 2);
-          ctx.fill();
-        }
-      } else {
-        const spokes = 24;
-        for (let i = 0; i < spokes; i++) {
-          const a = (i / spokes) * Math.PI * 2 + vizPhase * 0.4;
-          const mag = analyserBins ? (analyserBins[i % analyserBins.length] / 255) : (callActive ? 0.35 : 0.1);
-          const r1 = 16;
-          const r2 = r1 + 8 + mag * 26;
-          ctx.strokeStyle = callActive ? "#22d3ee" : "#64748b";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-          ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
-          ctx.stroke();
-        }
+      if (vizMode === "bars") {
+        const heights = [0.45, 0.72, 1.0, 0.82, 0.55];
+        const els = document.querySelectorAll("#barStage .hero-bar");
+        els.forEach((el, idx) => {
+          const bin = analyserBins ? (analyserBins[(idx * 3) % analyserBins.length] / 255) : (callActive ? (0.35 + 0.55 * Math.abs(Math.sin(vizPhase * 2.4 + idx * 0.7))) : 0.14);
+          const px = Math.round(32 + bin * 128 * heights[idx]);
+          el.style.height = px + "px";
+          el.style.opacity = callActive ? "1" : "0.55";
+        });
+      } else if (gl && glProg) {
+        const c = document.getElementById("auraCanvas");
+        gl.viewport(0, 0, c.width, c.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const elapsed = (performance.now() - startTimeMs) / 1000;
+        gl.uniform2f(glUniforms.iResolution, c.width, c.height);
+        gl.uniform1f(glUniforms.iTime, REDUCED_MOTION ? 1.0 : elapsed);
+        gl.uniform1f(glUniforms.uSpeed, callActive ? (1.4 + energy * 1.8) : 0.55);
+        gl.uniform1f(glUniforms.uScale, vizMode === "radial" ? (0.28 + energy * 0.1) : (0.19 + energy * 0.12));
+        gl.uniform1f(glUniforms.uFrequency, vizMode === "radial" ? 0.85 : (0.35 + energy * 0.45));
+        gl.uniform1f(glUniforms.uAmplitude, callActive ? (0.38 + energy * 0.5) : 0.22);
+        gl.uniform1f(glUniforms.uMix, callActive ? 1.15 : 0.75);
+        gl.uniform3f(glUniforms.uColor, 0.12, 0.84, 0.98);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      } else if (ctx2d) {
+        const c = document.getElementById("auraCanvas");
+        const w = c.width, h = c.height, cx = w / 2, cy = h / 2;
+        ctx2d.clearRect(0, 0, w, h);
+        const r = 56 + energy * 48;
+        const g = ctx2d.createRadialGradient(cx, cy, 8, cx, cy, r * 1.8);
+        g.addColorStop(0, callActive ? "rgba(34,211,238,0.85)" : "rgba(34,211,238,0.45)");
+        g.addColorStop(1, "rgba(4,6,10,0)");
+        ctx2d.fillStyle = g;
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+        ctx2d.fill();
       }
 
-      if (!REDUCED_MOTION && (callActive || listening || !forceOnce)) {
-        vizPhase += callActive ? 0.05 : 0.012;
-        requestAnimationFrame(() => drawVisualizerFrame(false));
+      if (!REDUCED_MOTION) {
+        vizPhase += callActive ? 0.05 : 0.018;
+        requestAnimationFrame(renderVisualLoop);
       }
     }
 
+    function toggleChat(forceOpen) {
+      chatOpen = typeof forceOpen === "boolean" ? forceOpen : !chatOpen;
+      document.getElementById("hudCenter").classList.toggle("chat-open", chatOpen);
+      const btn = document.getElementById("chatToggleBtn");
+      btn.classList.toggle("active", chatOpen);
+      btn.setAttribute("aria-expanded", chatOpen ? "true" : "false");
+    }
+
+    function openDrawer(kind) {
+      lastDrawerTrigger = document.activeElement;
+      activeDrawer = kind;
+      document.getElementById("drawerBackdrop").classList.add("open");
+      document.getElementById("sideDrawer").classList.add("open");
+      document.getElementById("tasksDrawerPane").style.display = kind === "tasks" ? "flex" : "none";
+      document.getElementById("opsDrawerPane").style.display = kind === "ops" ? "flex" : "none";
+      document.getElementById("drawerTitle").textContent = kind === "tasks" ? "Background Subagent Queue" : "Operations & Governance";
+      document.getElementById("drawerSub").textContent = kind === "tasks" ? "Non-blocking worker thread running bounded loop.run()" : "Outbound Queue, Jobs & Self-Ping, Memory Notes, Audit, Render";
+      refreshState();
+    }
+
+    function closeDrawer() {
+      activeDrawer = null;
+      document.getElementById("drawerBackdrop").classList.remove("open");
+      document.getElementById("sideDrawer").classList.remove("open");
+      if (lastDrawerTrigger && lastDrawerTrigger.focus) {
+        try { lastDrawerTrigger.focus(); } catch {}
+      }
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && activeDrawer) closeDrawer();
+    });
+
     function appendMsg(who, text, meta) {
+      if (!chatOpen) toggleChat(true);
       const feed = document.getElementById("chatFeed");
       const div = document.createElement("div");
       div.className = "msg " + who;
@@ -581,19 +789,14 @@ def render_dashboard_html():
 
     function setVoiceUi(statusText, live) {
       const chip = document.getElementById("voiceStateChip");
-      const canvas = document.getElementById("auraCanvas");
       const dot = document.getElementById("healthDot");
       const btn = document.getElementById("callBtn");
       const muteBtn = document.getElementById("muteBtn");
-      if (chip) {
-        chip.textContent = statusText;
-        chip.className = "chip mono " + (live ? "cyan" : "");
-      }
-      if (canvas) canvas.classList.toggle("live", !!live);
+      if (chip) chip.textContent = statusText;
       if (dot) dot.classList.toggle("live", !!live);
       if (btn) {
         btn.textContent = callActive ? "End Call" : "Start Call";
-        btn.className = "btn sm " + (callActive ? "danger" : "primary");
+        btn.className = "btn sm " + (callActive ? "end-call" : "primary");
       }
       if (muteBtn) {
         muteBtn.style.display = callActive ? "inline-flex" : "none";
@@ -679,10 +882,10 @@ def render_dashboard_html():
         if (r.status === 401) { window.location.reload(); return; }
         const d = await r.json();
         if (!d.configured) {
-          setVoiceUi("browser voice", true);
+          setVoiceUi("browser voice (" + voice + ")", true);
           ttsEnabled = true;
           document.getElementById("ttsBtn").textContent = "TTS: On";
-          appendMsg("agent", "LiveKit keys are not set on this host — active in Browser Voice Loop (" + esc(voice) + "). Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET on Render for full-duplex WebRTC audio.", "<span>voice loop active</span>");
+          appendMsg("agent", "LiveKit keys are not configured on this host — active in Browser Voice Loop (" + esc(voice) + "). Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET for full-duplex WebRTC audio.", "<span>voice loop active</span>");
           try {
             if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
               audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -718,7 +921,7 @@ def render_dashboard_html():
           try {
             const msg = JSON.parse(new TextDecoder().decode(payload));
             if (msg.utterance) appendMsg("user", msg.utterance, "<span>voice</span>");
-            if (msg.speech) appendMsg("agent", msg.speech, "<span>livekit &middot; " + esc(d.voice || voice) + "</span>");
+            if (msg.speech) appendMsg("agent", msg.speech, "<span>livekit · " + esc(d.voice || voice) + "</span>");
             refreshState();
           } catch {}
         });
@@ -729,7 +932,7 @@ def render_dashboard_html():
         await room.connect(d.url, d.token);
         await room.localParticipant.setMicrophoneEnabled(true);
         setVoiceUi("livekit · " + (d.voice || voice), true);
-        appendMsg("agent", "Connected to LiveKit room " + d.room + " (voice: " + (d.voice || voice) + ", preset: " + (d.preset || preset) + "). Background tasks continue without interrupting speech.", "<span>webrtc live</span>");
+        appendMsg("agent", "Connected to LiveKit room " + d.room + " (voice: " + (d.voice || voice) + ", preset: " + (d.preset || preset) + "). Background tasks run asynchronously.", "<span>webrtc live</span>");
       } catch (e) {
         appendMsg("agent", "Voice call failed: " + e.message, "");
         await endVoiceCall();
@@ -946,15 +1149,15 @@ def render_dashboard_html():
         const cls = "st-" + (t.status || "queued");
         const canCancel = t.status === "queued";
         const body = t.result || t.error || (t.status === "running" ? "Background worker executing..." : "Waiting in queue...");
-        return '<div class="task-row">' +
-          '<div class="task-top">' +
+        return '<div class="row-item">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
             '<div style="min-width:0;"><span class="mono" style="color:var(--muted);font-size:11px;">#' + t.id + '</span> <strong style="font-size:13px;">' + esc(t.title || t.goal.slice(0, 60)) + '</strong></div>' +
             '<div style="display:flex;align-items:center;gap:6px;">' +
               '<span class="st-pill ' + cls + '">' + esc(t.status) + '</span>' +
-              (canCancel ? '<button type="button" class="btn sm danger" onclick="cancelTask(' + t.id + ')">Cancel</button>' : '') +
+              (canCancel ? '<button type="button" class="btn sm end-call" onclick="cancelTask(' + t.id + ')">Cancel</button>' : '') +
             '</div>' +
           '</div>' +
-          '<div class="panel-sub">' + esc(t.goal) + '</div>' +
+          '<div style="font-size:11.5px;color:var(--muted);">' + esc(t.goal) + '</div>' +
           '<div class="task-result">' + esc(body) + '</div>' +
           '<div class="msg-meta mono"><span>src: ' + esc(t.source) + '</span><span>steps: ' + (t.steps || 0) + '</span><span>tools: ' + (t.tool_calls || 0) + '</span>' + (t.provider ? '<span>via: ' + esc(t.provider) + '</span>' : '') + '</div>' +
           (t.trace_json ? '<details><summary>Step trace</summary><pre>' + esc(t.trace_json) + '</pre></details>' : '') +
@@ -974,29 +1177,29 @@ def render_dashboard_html():
         }
         body.innerHTML = drafts.map(d => {
           const pend = d.status === "pending";
-          return '<div class="ops-row">' +
-            '<div style="flex:1;min-width:240px;">' +
-              '<div style="font-size:12px;margin-bottom:4px;"><span class="mono" style="color:var(--muted);">#' + d.id + '</span> <span class="st-pill st-' + (pend ? "queued" : "done") + '">' + esc(d.status) + '</span> <span class="panel-sub">thread ' + esc(d.message_id) + '</span></div>' +
+          return '<div class="row-flex">' +
+            '<div style="flex:1;min-width:220px;">' +
+              '<div style="font-size:12px;margin-bottom:4px;"><span class="mono" style="color:var(--muted);">#' + d.id + '</span> <span class="st-pill st-' + (pend ? "queued" : "done") + '">' + esc(d.status) + '</span> <span style="color:var(--muted);">thread ' + esc(d.message_id) + '</span></div>' +
               '<div style="font-size:13px;">' + esc(d.text) + '</div>' +
             '</div>' +
-            (pend ? '<div style="display:flex;gap:6px;"><button type="button" class="btn sm primary" onclick="approveDraft(' + d.id + ')">Approve &amp; Send</button><button type="button" class="btn sm danger" onclick="dismissDraft(' + d.id + ')">Dismiss</button></div>' : '') +
+            (pend ? '<div style="display:flex;gap:6px;"><button type="button" class="btn sm primary" onclick="approveDraft(' + d.id + ')">Approve &amp; Send</button><button type="button" class="btn sm end-call" onclick="dismissDraft(' + d.id + ')">Dismiss</button></div>' : '') +
           '</div>';
         }).join("");
       } else if (activeTab === "jobs") {
         const sp = state.self_ping || {};
         const jobs = state.jobs || [];
         body.innerHTML =
-          '<div class="ops-row">' +
+          '<div class="row-flex">' +
             '<div>' +
               '<strong>Render Self-Ping Keeper</strong> ' +
-              '<span class="chip ' + (sp.enabled ? "ok" : "warn") + ' mono">' + (sp.enabled ? "ACTIVE" : "SET RENDER_EXTERNAL_URL / SELF_PING_URL") + '</span>' +
-              '<div class="panel-sub mono" style="margin-top:4px;">target: ' + esc(sp.target || "(none configured)") + ' &middot; interval: ' + (sp.interval_s || 600) + 's &middot; pings: ' + (sp.pings || 0) + (sp.last_status ? ' &middot; last HTTP ' + sp.last_status : '') + '</div>' +
+              '<span class="chip ' + (sp.enabled ? "ok" : "warn") + ' mono">' + (sp.enabled ? "ACTIVE" : "UNSET") + '</span>' +
+              '<div class="mono" style="font-size:11px;color:var(--muted);margin-top:4px;">target: ' + esc(sp.target || "(none configured)") + ' &middot; interval: ' + (sp.interval_s || 600) + 's &middot; pings: ' + (sp.pings || 0) + (sp.last_status ? ' &middot; HTTP ' + sp.last_status : '') + '</div>' +
             '</div>' +
             '<button type="button" class="btn sm" onclick="triggerPing()">Ping Now</button>' +
           '</div>' +
           jobs.map(j =>
-            '<div class="ops-row">' +
-              '<div><strong>' + esc(j.name) + '</strong> <span class="panel-sub">(' + esc(j.payload) + ')</span><div class="panel-sub mono">every ' + esc(j.every_s) + 's &middot; last: ' + esc(j.last_run || "never") + ' &middot; next: ' + esc(j.next_run || "-") + '</div></div>' +
+            '<div class="row-flex">' +
+              '<div><strong>' + esc(j.name) + '</strong> <span style="color:var(--muted);font-size:12px;">(' + esc(j.payload) + ')</span><div class="mono" style="font-size:11px;color:var(--muted);">every ' + esc(j.every_s) + 's &middot; last: ' + esc(j.last_run || "never") + '</div></div>' +
               '<button type="button" class="btn sm" data-job="' + esc(j.name) + '" onclick="runJobNow(this.dataset.job)">Run Now</button>' +
             '</div>'
           ).join("");
@@ -1004,25 +1207,23 @@ def render_dashboard_html():
         const notes = state.notes || [];
         const files = state.files || [];
         body.innerHTML =
-          '<form style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;gap:8px;" onsubmit="event.preventDefault(); addNoteSubmit();">' +
+          '<form class="task-form" onsubmit="event.preventDefault(); addNoteSubmit();">' +
             '<label for="newNoteInput" class="sr-only">Persistent memory note</label>' +
             '<input id="newNoteInput" type="text" style="flex:1;" placeholder="Save a persistent note into izgiv memory..." />' +
             '<button type="submit" class="btn primary sm">Save Note</button>' +
           '</form>' +
-          '<div class="ops-grid">' +
-            '<div class="kv"><div class="k">MEMORY NOTES (' + notes.length + ')</div>' +
-              (notes.map(n => '<div style="margin-top:8px;"><span class="mono panel-sub">' + esc(n.ts) + '</span><div class="v">' + esc(n.text) + '</div></div>').join("") || '<div class="v panel-sub">No memory notes saved yet. Add one above.</div>') +
-            '</div>' +
-            '<div class="kv"><div class="k">JAILED WORKSPACE FILES (FILE_ROOT)</div>' +
-              (files.map(f => '<div class="v mono" style="margin-top:6px;">' + esc(f) + '</div>').join("") || '<div class="v panel-sub">No workspace files created yet.</div>') +
-            '</div>' +
+          '<div class="kv"><div class="k">MEMORY NOTES (' + notes.length + ')</div>' +
+            (notes.map(n => '<div style="margin-top:8px;"><span class="mono" style="font-size:11px;color:var(--muted);">' + esc(n.ts) + '</span><div class="v">' + esc(n.text) + '</div></div>').join("") || '<div class="v" style="color:var(--muted);">No memory notes saved yet. Add one above.</div>') +
+          '</div>' +
+          '<div class="kv"><div class="k">JAILED WORKSPACE FILES (FILE_ROOT)</div>' +
+            (files.map(f => '<div class="v mono" style="margin-top:6px;">' + esc(f) + '</div>').join("") || '<div class="v" style="color:var(--muted);">No workspace files created yet.</div>') +
           '</div>';
       } else if (activeTab === "events") {
         const ev = state.events || [];
         body.innerHTML = ev.map(e =>
-          '<div class="ops-row" style="padding:8px 16px;">' +
+          '<div class="row-flex" style="padding:8px 16px;">' +
             '<div style="font-size:12px;"><span class="chip cyan mono">' + esc(e.kind) + '</span> <span style="margin-left:8px;">' + esc(e.detail) + '</span></div>' +
-            '<span class="mono panel-sub">' + esc(e.ts) + '</span>' +
+            '<span class="mono" style="font-size:11px;color:var(--muted);">' + esc(e.ts) + '</span>' +
           '</div>'
         ).join("") || '<div class="empty-state"><strong>No audit entries yet</strong>Activity from voice turns, queued tasks, and pings appears here.</div>';
       } else if (activeTab === "render") {
@@ -1035,9 +1236,9 @@ def render_dashboard_html():
           ["SQLite Persistence", rd.db_path + " — Warning: Render Free disk resets on deploy unless mounted on Persistent Disk"],
           ["512 MB Free RAM Fit", "Core + Task Queue + Self-Ping (~45 MB) & Gemini LiveKit worker fit under 512 MB when Chromium is left off"],
         ];
-        body.innerHTML = '<div class="ops-grid">' + items.map(([k, v]) =>
+        body.innerHTML = items.map(([k, v]) =>
           '<div class="kv"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>'
-        ).join("") + '</div>';
+        ).join("");
       }
     }
 
@@ -1047,20 +1248,19 @@ def render_dashboard_html():
         if (r.status === 401) { window.location.reload(); return; }
         state = await r.json();
         document.getElementById("healthDot").classList.add("ready");
-        document.getElementById("uptimeChip").textContent = "uptime " + (state.uptime_s || 0) + "s";
+        document.getElementById("uptimeChip").textContent = (state.uptime_s || 0) + "s";
         document.getElementById("modelsChip").textContent = "models: " + ((state.models || []).join(", ") || "none");
         const qc = state.task_counts || {};
-        document.getElementById("queueChip").textContent = "tasks: " + (qc.queued || 0) + " queued · " + (qc.running || 0) + " running · " + (qc.done || 0) + " done";
-        document.getElementById("workerStateLabel").textContent = state.worker_active ? "worker: active" : "worker: off";
+        document.getElementById("queueCountBadge").textContent = (qc.queued || 0) + (qc.running || 0) ? ((qc.running || 0) + " active / " + (qc.queued || 0) + " q") : (qc.done || 0) + " done";
 
         const sp = state.self_ping || {};
         const spEl = document.getElementById("selfPingChip");
-        spEl.textContent = sp.enabled ? ("self-ping: " + (sp.last_status || "armed") + " (" + (sp.pings || 0) + ")") : "self-ping: standby";
+        spEl.textContent = sp.enabled ? ("ping: " + (sp.last_status || "armed") + " (" + (sp.pings || 0) + ")") : "ping: standby";
         spEl.className = "chip mono " + (sp.enabled && sp.last_ok !== false ? "ok" : "");
 
         const vc = state.render || {};
         const vEl = document.getElementById("voiceChip");
-        vEl.textContent = vc.livekit_configured ? "livekit: configured" : "livekit: browser-turn mode";
+        vEl.textContent = vc.livekit_configured ? "livekit: live" : "voice: browser";
         vEl.className = "chip mono " + (vc.livekit_configured ? "ok" : "");
 
         document.getElementById("logoutBtn").style.display = vc.auth_enabled ? "inline-flex" : "none";
@@ -1068,13 +1268,15 @@ def render_dashboard_html():
 
         const pendDrafts = (state.drafts || []).filter(d => d.status === "pending").length;
         document.getElementById("draftCount").textContent = pendDrafts;
+        document.getElementById("opsDraftCount").textContent = pendDrafts;
 
         renderTasks();
         renderOps();
       } catch {}
     }
 
-    drawVisualizerFrame(false);
+    initAuraShader();
+    renderVisualLoop();
     refreshState();
     setInterval(refreshState, 3000);
   </script>

@@ -140,7 +140,7 @@ class ServerDashboardE2E(unittest.TestCase):
         # 3. Unauthenticated GET / shows password lock screen (not dashboard secrets)
         with urllib.request.urlopen(base + "/", timeout=5) as r:
             body = r.read().decode()
-            self.assertIn("Initialize Session", body)
+            self.assertIn("Initialize System", body)
             self.assertIn("Dashboard password", body)
 
         # 4. Login issues HttpOnly session cookie and unlocks dashboard + API
