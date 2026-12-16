@@ -318,3 +318,27 @@ def _shell(cfg, command):
     r = subprocess.run(command, shell=True, cwd=os.path.abspath(cfg.get("FILE_ROOT", ".")),
                        capture_output=True, text=True, timeout=120)
     return "$ %s\n%s\n%s" % (command, r.stdout[-4000:], r.stderr[-2000:])
+
+
+# ---------------- background subagent queue ----------------
+@tool("enqueue_task", "push a multi-step job onto the background subagent queue and return immediately",
+      {"title": ("str", True, "short task title"), "goal": ("str", True, "full goal for the background agent")})
+def _enqueue_task(cfg, title, goal):
+    from . import store
+    tid = store.enqueue_task(title, goal, source="izgiv")
+    store.log("task.queued", "#%s (%s) from agent" % (tid, title[:100]))
+    return "task #%s queued in background: %s" % (tid, title)
+
+
+@tool("list_tasks", "check status and results of background subagent tasks",
+      {"status": ("str", False, "optional status filter: queued, running, done, failed")})
+def _list_tasks(cfg, status=""):
+    from . import store
+    rows = store.list_tasks(12, status=status or None)
+    if not rows:
+        return "no background tasks"
+    lines = []
+    for r in rows:
+        summary = (r.get("result") or r.get("error") or "")[:180].replace("\n", " ")
+        lines.append("#%s [%s] %s — %s" % (r["id"], r["status"], r["title"], summary or r["goal"][:80]))
+    return "\n".join(lines)

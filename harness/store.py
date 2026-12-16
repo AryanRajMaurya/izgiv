@@ -29,6 +29,22 @@ CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS idx_messages_handled ON messages(handled);
 CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind);
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT,
+  goal TEXT,
+  source TEXT DEFAULT 'dashboard',
+  status TEXT DEFAULT 'queued',
+  provider TEXT,
+  steps INTEGER DEFAULT 0,
+  tool_calls INTEGER DEFAULT 0,
+  result TEXT,
+  trace_json TEXT,
+  error TEXT,
+  created TEXT,
+  started TEXT,
+  finished TEXT);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 """
 
 
@@ -150,3 +166,114 @@ def schedule_jobs(path=None):
     c.commit()
     c.close()
     return jobs
+
+
+def enqueue_task(title, goal, source="dashboard", path=None):
+    c = connect(path)
+    cur = c.execute(
+        "INSERT INTO tasks(title,goal,source,status,created) VALUES(?,?,?,'queued',?)",
+        (str(title)[:160], str(goal)[:4000], str(source)[:32], now()),
+    )
+    c.commit()
+    tid = cur.lastrowid
+    c.close()
+    return tid
+
+
+def claim_next_task(path=None):
+    c = connect(path)
+    row = c.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY id ASC LIMIT 1").fetchone()
+    if not row:
+        c.close()
+        return None
+    cur = c.execute("UPDATE tasks SET status='running', started=? WHERE id=? AND status='queued'",
+                    (now(), row["id"]))
+    c.commit()
+    if cur.rowcount == 0:
+        c.close()
+        return None
+    out = c.execute("SELECT * FROM tasks WHERE id=?", (row["id"],)).fetchone()
+    c.close()
+    return dict(out) if out else None
+
+
+def finish_task(tid, status, result="", trace=None, error=None, provider="", steps=0, tool_calls=0, path=None):
+    c = connect(path)
+    c.execute(
+        "UPDATE tasks SET status=?, result=?, trace_json=?, error=?, provider=?, steps=?, tool_calls=?, finished=? WHERE id=?",
+        (status, str(result or "")[:12000],
+         json.dumps(trace or [], ensure_ascii=False)[:12000] if trace is not None else "",
+         str(error)[:1000] if error else "", str(provider or ""),
+         int(steps or 0), int(tool_calls or 0), now(), int(tid)),
+    )
+    c.commit()
+    c.close()
+
+
+def cancel_task(tid, path=None):
+    c = connect(path)
+    cur = c.execute("UPDATE tasks SET status='cancelled', finished=? WHERE id=? AND status='queued'",
+                    (now(), int(tid)))
+    c.commit()
+    ok = cur.rowcount > 0
+    c.close()
+    return ok
+
+
+def list_tasks(limit=40, status=None, path=None):
+    c = connect(path)
+    if status:
+        rows = c.execute("SELECT * FROM tasks WHERE status=? ORDER BY id DESC LIMIT ?",
+                         (status, int(limit))).fetchall()
+    else:
+        rows = c.execute("SELECT * FROM tasks ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    c.close()
+    return [dict(r) for r in rows]
+
+
+def task_counts(path=None):
+    c = connect(path)
+    rows = c.execute("SELECT status, COUNT(*) cnt FROM tasks GROUP BY status").fetchall()
+    c.close()
+    out = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
+    for r in rows:
+        out[r["status"]] = r["cnt"]
+    return out
+
+
+def list_drafts(limit=40, path=None):
+    c = connect(path)
+    rows = c.execute("SELECT * FROM drafts ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    c.close()
+    return [dict(r) for r in rows]
+
+
+def dismiss_draft(did, path=None):
+    c = connect(path)
+    cur = c.execute("UPDATE drafts SET status='dismissed' WHERE id=? AND status='pending'", (int(did),))
+    c.commit()
+    ok = cur.rowcount > 0
+    c.close()
+    return ok
+
+
+def list_jobs(path=None):
+    schedule_jobs(path)
+    c = connect(path)
+    rows = c.execute("SELECT * FROM jobs ORDER BY id").fetchall()
+    c.close()
+    return [dict(r) for r in rows]
+
+
+def list_notes_all(limit=30, path=None):
+    c = connect(path)
+    rows = c.execute("SELECT ts, text FROM notes ORDER BY rowid DESC LIMIT ?", (int(limit),)).fetchall()
+    c.close()
+    return [dict(r) for r in rows]
+
+
+def recent_events(limit=40, path=None):
+    c = connect(path)
+    rows = c.execute("SELECT id, ts, kind, detail FROM events ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    c.close()
+    return [dict(r) for r in rows]

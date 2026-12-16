@@ -33,6 +33,8 @@ TOOL_RISK = {
     "read_file": READ,
     "write_file": WRITE,
     "list_files": READ,
+    "enqueue_task": WRITE,
+    "list_tasks": READ,
     "draft_reply": WRITE,
     "draft_followup": WRITE,
     "send_message": ACT,
