@@ -4,9 +4,11 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python3 izgiv.py serve --bind 0.0.0.0 --with-voice
+    startCommand: python3 izgiv.py web --bind 0.0.0.0 --with-voice
     healthCheckPath: /health
     envVars:
+      - key: IZGIV_MODE
+        value: web
       - key: BIND
         value: 0.0.0.0
       - key: AUTO_SEND

@@ -216,5 +216,49 @@ class VoiceAndWeatherTests(unittest.TestCase):
         self.assertIn("Bengaluru", res)
 
 
+class CliAndWebModeTests(unittest.TestCase):
+    def test_cli_repl_queues_tasks_and_exits(self):
+        import io
+        import izgiv as cli_mod
+        from contextlib import redirect_stdout
+        td = tempfile.mkdtemp(prefix="izgiv_cli_mode_")
+        old_db = store.DB
+        old_stdin = sys.stdin
+        try:
+            store.DB = os.path.join(td, "cli.db")
+            cfg = {"TASK_WORKER": "0", "MOCK": "1", "FILE_ROOT": td}
+            sys.stdin = io.StringIO("/help\n/task cli smoke | test background item\n/tasks\n/queue\n/exit\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_mod.cmd_cli(cfg)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("/task", out)
+            self.assertIn("queued task #", out)
+            self.assertIn("cli smoke", out)
+        finally:
+            sys.stdin = old_stdin
+            store.DB = old_db
+            shutil.rmtree(td, ignore_errors=True)
+
+    def test_mode_flag_dispatches_web_and_cli(self):
+        import izgiv as cli_mod
+        from harness import runtime
+        called = {}
+        orig_serve = runtime.serve
+        orig_cli = cli_mod.cmd_cli
+        try:
+            runtime.serve = lambda cfg, with_voice=False: called.update(mode="web", bind=cfg.get("BIND"), voice=with_voice)
+            cli_mod.cmd_cli = lambda cfg: called.update(mode="cli") or 0
+            self.assertEqual(cli_mod.main(["web", "--bind", "0.0.0.0", "--with-voice"]), 0)
+            self.assertEqual(called, {"mode": "web", "bind": "0.0.0.0", "voice": True})
+            called.clear()
+            self.assertEqual(cli_mod.main(["--mode", "cli"]), 0)
+            self.assertEqual(called, {"mode": "cli"})
+        finally:
+            runtime.serve = orig_serve
+            cli_mod.cmd_cli = orig_cli
+
+
 if __name__ == "__main__":
     unittest.main()

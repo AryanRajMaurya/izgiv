@@ -35,6 +35,7 @@ DEFAULTS = {
     "LOG_LEVEL": "info",
     "CHROME_BIN": "",
     "CHROME_TIMEOUT": "40",
+    "IZGIV_MODE": "cli",
     "PORT": "",
     "RENDER_EXTERNAL_URL": "",
     "SELF_PING_URL": "",

@@ -114,7 +114,32 @@ python3 izgiv.py models     # tells you which provider actually answers
 its own sign-in; that's the platform's requirement, not something a client can
 skip.
 
-## Use
+## Two Modes: CLI & Web
+
+izgiv runs in two first-class modes over the same SQLite store, safety policies, and background subagent worker:
+
+1. **CLI Mode** â€” terminal REPL (`izgiv.py cli`), single-shot research (`izgiv.py ask "..."`), inbox/approval commands, and offline voice rehearsal (`python -m voice.agent transcript`).
+2. **Web Mode** â€” `TheFriday`-inspired HUD Voice & Agent Console (`izgiv.py web`), WebGL audio aura visualizer, browser voice loop + optional LiveKit full-duplex WebRTC audio, password lock, background subagent task queue, Operations drawers, and Render self-ping keep-alive.
+
+```bash
+# CLI Mode (interactive REPL with background task queue)
+python3 izgiv.py cli
+python3 izgiv.py --mode cli
+
+# Web Mode (local or Render)
+DASHBOARD_PASSWORD=changeme python3 izgiv.py web --bind 0.0.0.0
+python3 izgiv.py web --bind 0.0.0.0 --with-voice   # starts LiveKit voice worker too
+```
+
+### Deploy on Render
+
+Includes [render.yaml](render.yaml), [requirements.txt](requirements.txt), and [Dockerfile](Dockerfile).
+
+- Core HTTP console, SQLite queue, auth guard, and self-ping run on Python stdlib (`~25 MB` RAM live) and fit inside **Render Free (512 MB)** alongside `livekit-agents` Gemini Realtime streaming as long as `CHROME_BIN` is left unset.
+- Render sets `PORT` and `RENDER_EXTERNAL_URL`; `izgiv` automatically pings `$RENDER_EXTERNAL_URL/health` every `SELF_PING_INTERVAL_S` (`600`s) to prevent 15-minute idle sleep (within Render's 750 free instance-hours/month).
+- Note: Render Free disks are ephemeral (`agent.db` and `/tmp/izgiv-workspace` reset on deploy unless backed by a Render Persistent Disk with `IZGIV_DB` and `FILE_ROOT`).
+
+## CLI Commands
 
 ```bash
 # research with real tools, see the trace
@@ -240,8 +265,7 @@ Deliberately short — every item must not grow the core.
 - [ ] **Contact notes** — attach durable facts to a person, surfaced when drafting
 - [ ] **Export** — dump the SQLite store to JSON/Markdown for portability
 
-Explicitly **not** planned: a plugin marketplace, a web UI, multi-tenant auth,
-or a second scheduler. Those turn a tool into a platform.
+Explicitly **not** planned: a plugin marketplace, multi-tenant SaaS auth, or bloated external node/frontend build pipelines.
 
 ## Credits
 

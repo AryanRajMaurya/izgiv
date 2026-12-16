@@ -17,7 +17,9 @@ Examples
   python3 izgiv.py poll | think | followups   # comms loop steps
   python3 izgiv.py queue | approve ID         # outbound approval
   python3 izgiv.py jobs                       # run due scheduled jobs once
-  python3 izgiv.py serve [--bind 0.0.0.0]     # webhook + approval page
+  python3 izgiv.py cli                        # interactive CLI chat + task queue REPL
+  python3 izgiv.py web [--bind 0.0.0.0]       # web HUD console + voice + Render server
+  python3 izgiv.py serve [--bind 0.0.0.0]     # alias for web mode
   python3 izgiv.py daemon                     # cron-less scheduler loop
   python3 izgiv.py demo                       # full loop against mock bridge
 """
@@ -294,16 +296,111 @@ def cmd_demo(cfg):
     return 0
 
 
+
+def cmd_cli(cfg, preset="izgiv"):
+    """Interactive CLI mode: multi-turn terminal chat + background subagent queue."""
+    import threading
+    from voice import bridge, policy, prompts
+
+    store.connect()
+    stop_event = threading.Event()
+    if cfg.get("TASK_WORKER", "1") != "0":
+        threading.Thread(target=runtime._task_worker_loop, args=(cfg, stop_event), daemon=True).start()
+
+    try:
+        active_preset = prompts.resolve_preset(preset)
+    except ValueError:
+        active_preset = prompts.DEFAULT_PRESET
+
+    limiter = policy.RateLimiter(capacity=16, refill_per_s=1.0)
+    pending = None
+    interactive = sys.stdin.isatty()
+    print("izgiv cli mode  (preset: %s | /help for commands | /exit to quit)" % active_preset)
+
+    try:
+        while True:
+            try:
+                if interactive:
+                    sys.stdout.write("you> ")
+                    sys.stdout.flush()
+                line = sys.stdin.readline()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not line:
+                break
+            text = line.strip()
+            if not text:
+                continue
+            if text in ("/exit", "/quit", "exit", "quit"):
+                break
+            if text == "/help":
+                print("Commands: /task <title | goal>  /tasks  /queue  /approve <id>  /preset <id>  /status  /exit")
+                continue
+            if text == "/status":
+                cmd_doctor(cfg)
+                continue
+            if text == "/queue":
+                cmd_queue(cfg)
+                continue
+            if text.startswith("/approve "):
+                arg = text.split(None, 1)[1].strip()
+                try:
+                    ok, msg = runtime.approve(cfg, int(arg))
+                    print(msg)
+                except ValueError:
+                    print("usage: /approve <draft-id>")
+                continue
+            if text.startswith("/preset "):
+                cand = text.split(None, 1)[1].strip()
+                try:
+                    active_preset = prompts.resolve_preset(cand)
+                    print("preset:", active_preset)
+                except ValueError as e:
+                    print("error:", e)
+                continue
+            if text == "/tasks":
+                rows = store.list_tasks(15)
+                if not rows:
+                    print("no background tasks")
+                for r in rows:
+                    summary = (r.get("result") or r.get("error") or "")[:120].replace("\n", " ")
+                    print("#%-3s [%-7s] %s â€” %s" % (r["id"], r["status"], r["title"], summary or r["goal"][:60]))
+                continue
+            if text.startswith("/task "):
+                raw = text[6:].strip()
+                if "|" in raw:
+                    title, goal = [p.strip() for p in raw.split("|", 1)]
+                else:
+                    title, goal = raw[:60], raw
+                tid = store.enqueue_task(title or goal[:60], goal, source="cli")
+                store.log("task.queued", "#%s (%s) from cli" % (tid, (title or goal)[:80]))
+                print("queued task #%s: %s" % (tid, title or goal[:60]))
+                continue
+
+            res = bridge.turn(cfg, text, mode="text", speaker="cli",
+                              limiter=limiter, preset_id=active_preset, pending=pending)
+            pending = None
+            if res.needs_confirmation:
+                pending = policy.PendingAction(res.needs_confirmation, res.pending_args)
+            print("izgiv>", res.speech)
+            if res.error:
+                print("       (error: %s)" % res.error)
+    finally:
+        stop_event.set()
+    return 0
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["doctor", "selftest", "models", "ask", "poll", "think",
-                                    "followups", "queue", "approve", "jobs", "serve",
-                                    "daemon", "demo", "status"])
+    ap.add_argument("cmd", nargs="?", choices=["cli", "web", "doctor", "selftest", "models", "ask",
+                                              "poll", "think", "followups", "queue", "approve",
+                                              "jobs", "serve", "daemon", "demo", "status"])
     ap.add_argument("arg", nargs="?", help="question, draft id or provider")
+    ap.add_argument("--mode", choices=["cli", "web"], help="explicitly launch cli or web mode")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
-    ap.add_argument("--bind", help="override BIND for serve")
+    ap.add_argument("--bind", help="override BIND for web/serve")
     ap.add_argument("--steps", type=int, help="override MAX_STEPS")
-    ap.add_argument("--with-voice", action="store_true", help="also launch LiveKit voice worker if configured")
+    ap.add_argument("--with-voice", action="store_true", help="also launch LiveKit voice worker in web mode")
     a = ap.parse_args(argv)
 
     cfg = config.load()
@@ -342,7 +439,14 @@ def main(argv=None):
         print(msg); return 0 if ok else 1
     if a.cmd == "jobs":
         return cmd_jobs(cfg)
-    if a.cmd == "serve":
+    if a.cmd is None:
+        chosen = a.mode or cfg.get("IZGIV_MODE") or "cli"
+        if chosen == "web":
+            runtime.serve(cfg, with_voice=a.with_voice); return 0
+        return cmd_cli(cfg)
+    if a.cmd == "cli":
+        return cmd_cli(cfg)
+    if a.cmd in ("web", "serve"):
         runtime.serve(cfg, with_voice=a.with_voice); return 0
     if a.cmd == "daemon":
         runtime.daemon(cfg); return 0
