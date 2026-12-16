@@ -267,8 +267,8 @@ def render_dashboard_html():
     }
     .hud-center.chat-open .viz-frame { transform:scale(0.68); margin-top:-8px; margin-bottom:-24px; }
     #auraCanvas {
-      width:min(320px, 68vw); height:min(260px, 34svh); display:block;
-      border-radius:50%; filter: drop-shadow(0 0 36px rgba(34, 211, 238, 0.22));
+      width:min(320px, 40svh); height:min(320px, 40svh); display:block;
+      aspect-ratio:1 / 1; filter: drop-shadow(0 0 32px rgba(34, 211, 238, 0.22));
     }
     #barStage {
       display:none; width:min(320px, 74vw); height:min(220px, 28svh);
@@ -432,7 +432,7 @@ def render_dashboard_html():
     <main class="hud-center" id="hudCenter">
       <h1 class="sr-only">izgiv Voice &amp; Agent Command Console</h1>
       <div class="viz-frame">
-        <canvas id="auraCanvas" width="440" height="360" aria-label="izgiv live audio aura visualizer"></canvas>
+        <canvas id="auraCanvas" width="380" height="380" aria-label="izgiv live audio aura visualizer"></canvas>
         <div id="barStage" aria-label="izgiv 5-bar voice equalizer">
           <div class="hero-bar"></div>
           <div class="hero-bar"></div>
@@ -637,8 +637,9 @@ def render_dashboard_html():
           bloom = bloom / (bloom + 450.0);
           vec3 col = (-pp + bloom * 1.65) * 1.2;
           col = (col * 3.6) / (1.0 + col * 3.6);
-          float a = clamp(dot(col, vec3(0.299, 0.587, 0.114)) * uMix, 0.0, 1.0);
-          gl_FragColor = vec4(col * uMix, a);
+          float edgeFade = 1.0 - smoothstep(0.28, 0.49, length(pos));
+          float a = clamp(dot(col, vec3(0.299, 0.587, 0.114)) * uMix * edgeFade, 0.0, 1.0);
+          gl_FragColor = vec4(col * uMix * edgeFade, a);
         }
       `;
 
