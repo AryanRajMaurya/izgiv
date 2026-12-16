@@ -183,6 +183,37 @@ class ServerDashboardE2E(unittest.TestCase):
             t_res = json.loads(r.read().decode())
             self.assertIn("id", t_res)
 
+        # 7. Token minting route enforces auth + returns voice metadata safely
+        req_tok = urllib.request.Request(
+            base + "/api/voice/token",
+            data=json.dumps({"room": "izgiv-live", "preset": "analyst", "voice": "Puck"}).encode(),
+            headers={"Cookie": cookie, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_tok, timeout=5) as r:
+            tok_res = json.loads(r.read().decode())
+            self.assertTrue(tok_res["ok"])
+            self.assertFalse(tok_res["configured"])  # no LIVEKIT_URL in test env
+
+
+class VoiceAndWeatherTests(unittest.TestCase):
+    def test_voice_allowlist_and_metadata(self):
+        from voice import agent, prompts
+        self.assertEqual(prompts.resolve_voice("Aoede"), "Aoede")
+        self.assertEqual(prompts.resolve_voice("Puck"), "Puck")
+        with self.assertRaises(ValueError):
+            prompts.resolve_voice("invalid-voice")
+        self.assertEqual(agent.session_voice(json.dumps({"voice": "Fenrir", "instructions": "hack"})), "Fenrir")
+        self.assertEqual(agent.session_voice(json.dumps({"voice": "bad"})), prompts.DEFAULT_VOICE)
+
+    def test_weather_tool_policy_and_mock(self):
+        from harness import tools
+        self.assertEqual(policy.classify("get_weather"), policy.READ)
+        ok, _ = policy.tool_allowed("get_weather", mode="voice")
+        self.assertTrue(ok)
+        res = tools.run("get_weather", {"city": "Bengaluru"}, {"MOCK": "1"})
+        self.assertIn("Bengaluru", res)
+
 
 if __name__ == "__main__":
     unittest.main()

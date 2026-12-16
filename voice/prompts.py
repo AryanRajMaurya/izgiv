@@ -76,3 +76,16 @@ def resolve_preset(preset_id):
         raise ValueError("unknown preset %r; choose one of %s"
                          % (preset_id, ", ".join(sorted(PRESETS))))
     return preset_id
+
+ALLOWED_VOICES = ("Aoede", "Puck", "Charon", "Kore", "Fenrir")
+DEFAULT_VOICE = "Aoede"
+
+
+def resolve_voice(voice_id):
+    """Whitelist Gemini Realtime voice selection from participant metadata."""
+    if not isinstance(voice_id, str):
+        raise ValueError("voice must be a string")
+    if voice_id not in ALLOWED_VOICES:
+        raise ValueError("unknown voice %r; choose one of %s"
+                         % (voice_id, ", ".join(ALLOWED_VOICES)))
+    return voice_id

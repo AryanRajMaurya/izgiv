@@ -26,6 +26,7 @@ READ, WRITE, ACT, DANGER = "read", "write", "act", "danger"
 TOOL_RISK = {
     "search": READ,
     "fetch": READ,
+    "get_weather": READ,
     "search_notes": READ,
     "list_conversations": READ,
     "note": WRITE,

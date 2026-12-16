@@ -230,7 +230,7 @@ def _list_safe_files(cfg):
 def serve(cfg, with_voice=False):
     """Blocking HTTP server: /health, dashboard UI, talk/queue APIs, webhooks."""
     from . import dashboard
-    from voice import bridge, policy
+    from voice import bridge, policy, prompts
 
     conn = store.connect(shared=True)
     lock = threading.Lock()
@@ -343,6 +343,8 @@ def serve(cfg, with_voice=False):
                         "livekit_configured": bool(cfg.get("LIVEKIT_URL") and cfg.get("LIVEKIT_API_KEY") and cfg.get("LIVEKIT_API_SECRET")),
                         "livekit_url": cfg.get("LIVEKIT_URL") or "",
                         "voice_worker_pid": STATE["voice_proc_pid"],
+                        "voice_options": list(prompts.ALLOWED_VOICES),
+                        "default_voice": prompts.DEFAULT_VOICE,
                     },
                 })
                 return
@@ -490,12 +492,27 @@ def serve(cfg, with_voice=False):
                     return
                 from voice import token as lk_token
                 room = str(payload.get("room") or "izgiv-live")[:64]
-                preset = str(payload.get("preset") or "izgiv")
+                try:
+                    preset = prompts.resolve_preset(str(payload.get("preset") or prompts.DEFAULT_PRESET))
+                except ValueError:
+                    preset = prompts.DEFAULT_PRESET
+                try:
+                    voice_name = prompts.resolve_voice(str(payload.get("voice") or prompts.DEFAULT_VOICE))
+                except ValueError:
+                    voice_name = prompts.DEFAULT_VOICE
                 tok = lk_token.create_access_token(
                     lk_key, lk_sec, identity="owner-" + str(int(time.time())),
-                    room=room, metadata={"preset": preset, "speaker": "owner"},
+                    room=room, metadata={"preset": preset, "speaker": "owner", "voice": voice_name},
                 )
-                self._json(200, {"ok": True, "configured": True, "url": lk_url, "room": room, "token": tok})
+                self._json(200, {
+                    "ok": True,
+                    "configured": True,
+                    "url": lk_url,
+                    "room": room,
+                    "token": tok,
+                    "preset": preset,
+                    "voice": voice_name,
+                })
                 return
 
             self._json(404, {"error": "unknown path"})

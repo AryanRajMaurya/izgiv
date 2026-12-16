@@ -151,9 +151,26 @@ def render_dashboard_html():
     .panel-title { font-size:12.5px; font-weight:600; color:var(--text); display:flex; align-items:center; gap:8px; }
     .panel-sub { font-size:11px; color:var(--muted); }
 
-    /* Talk & Voice Console */
+    /* Talk & Voice Console + TheRayan-inspired Audio Visualizer */
+    .voice-stage {
+      padding:10px 14px; border-bottom:1px solid var(--border);
+      background: radial-gradient(380px 120px at 18% 50%, rgba(94,106,210,0.14), transparent 70%), #090a0c;
+      display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    }
+    .voice-left { display:flex; align-items:center; gap:12px; min-width:0; }
+    .voice-orb {
+      width:36px; height:36px; border-radius:50%; position:relative; flex:0 0 36px;
+      background: radial-gradient(circle at 35% 30%, #a5b4fc, #5e6ad2 60%, #1d2147 100%);
+      box-shadow: 0 0 18px rgba(94,106,210,0.35);
+      transition: transform 0.08s ease, box-shadow 0.15s ease;
+    }
+    .voice-orb.live { box-shadow: 0 0 26px rgba(16,185,129,0.55); background: radial-gradient(circle at 35% 30%, #6ee7b7, #10b981 60%, #0b3b2c 100%); }
+    .voice-bars { display:flex; align-items:center; gap:3px; height:28px; }
+    .voice-bar { width:3px; height:5px; border-radius:3px; background:rgba(165,180,252,0.45); transition: height 0.07s linear, background 0.15s ease; }
+    .voice-bars.live .voice-bar { background:#34d399; }
+    .voice-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
     .chat-feed {
-      padding:14px; height:330px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; background:#0b0c0e;
+      padding:14px; height:270px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; background:#0b0c0e;
     }
     .msg {
       padding:10px 12px; border-radius:9px; border:1px solid var(--border); font-size:13px; line-height:1.5; max-width:92%;
@@ -247,14 +264,43 @@ def render_dashboard_html():
             <div class="panel-title">izgiv Voice &amp; Live Turn Console</div>
             <div class="panel-sub">Talk or type simultaneously while the background subagent works the queue</div>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <select id="presetSelect" title="Server-owned prompt preset">
               <option value="izgiv">Preset: izgiv</option>
               <option value="analyst">Preset: analyst</option>
               <option value="concise">Preset: concise</option>
             </select>
-            <button type="button" class="btn sm" id="lkBtn" onclick="connectLiveKit()">LiveKit Room</button>
+            <select id="voiceSelect" title="Gemini Live voice persona">
+              <option value="Aoede">Voice: Aoede</option>
+              <option value="Puck">Voice: Puck</option>
+              <option value="Charon">Voice: Charon</option>
+              <option value="Kore">Voice: Kore</option>
+              <option value="Fenrir">Voice: Fenrir</option>
+            </select>
           </div>
+        </div>
+
+        <div class="voice-stage">
+          <div class="voice-left">
+            <div class="voice-orb" id="voiceOrb"></div>
+            <div>
+              <div style="font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;">
+                <span>Live Audio Stage</span>
+                <span class="chip mono" id="voiceStateChip">standby</span>
+              </div>
+              <div class="voice-bars" id="voiceBars" aria-hidden="true">
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span>
+              </div>
+            </div>
+          </div>
+          <div class="voice-actions">
+            <button type="button" class="btn primary sm" id="callBtn" onclick="toggleVoiceCall()">Start Voice Call</button>
+            <button type="button" class="btn sm" id="muteBtn" style="display:none;" onclick="toggleCallMute()">Mute Mic</button>
+          </div>
+          <div id="lkAudioMount" style="display:none;"></div>
         </div>
 
         <div class="chat-feed" id="chatFeed">
@@ -329,7 +375,12 @@ def render_dashboard_html():
     let ttsEnabled = false;
     let recog = null;
     let listening = false;
-    let lkStatus = "";
+    let callActive = false;
+    let callMuted = false;
+    let lkRoom = null;
+    let audioCtx = null;
+    let audioStream = null;
+    let meterRaf = null;
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -359,10 +410,215 @@ def render_dashboard_html():
       document.getElementById("ttsBtn").textContent = ttsEnabled ? "TTS: On" : "TTS: Off";
     }
 
+    function setVoiceUi(statusText, live) {
+      const chip = document.getElementById("voiceStateChip");
+      const orb = document.getElementById("voiceOrb");
+      const bars = document.getElementById("voiceBars");
+      const btn = document.getElementById("callBtn");
+      const muteBtn = document.getElementById("muteBtn");
+      if (chip) chip.textContent = statusText;
+      if (orb) orb.classList.toggle("live", !!live);
+      if (bars) bars.classList.toggle("live", !!live);
+      if (btn) {
+        btn.textContent = callActive ? "End Voice Call" : "Start Voice Call";
+        btn.className = "btn sm " + (callActive ? "danger" : "primary");
+      }
+      if (muteBtn) {
+        muteBtn.style.display = callActive ? "inline-flex" : "none";
+        muteBtn.textContent = callMuted ? "Unmute Mic" : "Mute Mic";
+      }
+    }
+
+    function stopAudioMeter() {
+      if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
+      if (audioStream) {
+        audioStream.getTracks().forEach(t => t.stop());
+        audioStream = null;
+      }
+      const orb = document.getElementById("voiceOrb");
+      if (orb) orb.style.transform = "scale(1)";
+      document.querySelectorAll("#voiceBars .voice-bar").forEach((b, i) => {
+        b.style.height = (4 + (i % 3) * 2) + "px";
+      });
+    }
+
+    function startAudioMeter(stream) {
+      stopAudioMeter();
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC || !stream) return;
+        audioCtx = audioCtx || new AC();
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+        const barEls = Array.from(document.querySelectorAll("#voiceBars .voice-bar"));
+        const orb = document.getElementById("voiceOrb");
+        function tick() {
+          if (!callActive && !listening) return;
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          barEls.forEach((b, idx) => {
+            const v = bins[idx % bins.length] || 0;
+            sum += v;
+            b.style.height = Math.max(4, Math.min(26, Math.round((v / 255) * 26))) + "px";
+          });
+          const avg = sum / Math.max(1, barEls.length * 255);
+          if (orb) orb.style.transform = "scale(" + (1 + avg * 0.28).toFixed(3) + ")";
+          meterRaf = requestAnimationFrame(tick);
+        }
+        tick();
+      } catch {}
+    }
+
+    async function loadLiveKitClient() {
+      if (window.LivekitClient) return window.LivekitClient;
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/livekit-client@2.9.1/dist/livekit-client.umd.min.js";
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Could not load LiveKit WebRTC SDK"));
+        document.head.appendChild(s);
+      });
+      return window.LivekitClient;
+    }
+
+    async function toggleVoiceCall() {
+      if (callActive) {
+        await endVoiceCall();
+        return;
+      }
+      await startVoiceCall();
+    }
+
+    async function toggleCallMute() {
+      if (!callActive) return;
+      callMuted = !callMuted;
+      if (lkRoom && lkRoom.localParticipant) {
+        try { await lkRoom.localParticipant.setMicrophoneEnabled(!callMuted); } catch {}
+      }
+      setVoiceUi(callMuted ? "muted" : "livekit connected", !callMuted);
+    }
+
+    async function endVoiceCall() {
+      callActive = false;
+      callMuted = false;
+      if (recog && listening) { try { recog.stop(); } catch {} }
+      if (lkRoom) {
+        try { await lkRoom.disconnect(); } catch {}
+        lkRoom = null;
+      }
+      const mount = document.getElementById("lkAudioMount");
+      if (mount) mount.innerHTML = "";
+      stopAudioMeter();
+      setVoiceUi("standby", false);
+    }
+
+    async function startVoiceCall() {
+      const preset = document.getElementById("presetSelect").value;
+      const voice = document.getElementById("voiceSelect").value;
+      callActive = true;
+      callMuted = false;
+      setVoiceUi("connecting...", true);
+      try {
+        const r = await fetch("./api/voice/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ room: "izgiv-live", preset, voice }),
+        });
+        if (r.status === 401) { window.location.reload(); return; }
+        const d = await r.json();
+        if (!d.configured) {
+          // Smooth hands-free browser voice conversation fallback when LiveKit env vars are unset
+          setVoiceUi("browser voice mode", true);
+          ttsEnabled = true;
+          document.getElementById("ttsBtn").textContent = "TTS: On";
+          appendMsg("agent", "LiveKit keys are not set yet — running in hands-free Browser Voice Loop (" + esc(voice) + "). Set LIVEKIT_URL / API keys on Render for full-duplex WebRTC audio.", "<span>voice loop active</span>");
+          try {
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+              audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              startAudioMeter(audioStream);
+            }
+          } catch {}
+          startContinuousSpeechLoop();
+          return;
+        }
+
+        const LK = await loadLiveKitClient();
+        const room = new LK.Room({
+          adaptiveStream: true,
+          dynacast: true,
+          publishDefaults: { stopMicTrackOnMute: true },
+        });
+        lkRoom = room;
+
+        room.on(LK.RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind === LK.Track.Kind.Audio) {
+            const el = track.attach();
+            el.autoplay = true;
+            document.getElementById("lkAudioMount").appendChild(el);
+            if (track.mediaStream) startAudioMeter(track.mediaStream);
+            setVoiceUi("izgiv speaking", true);
+          }
+        });
+        room.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
+          track.detach().forEach(el => el.remove());
+        });
+        room.on(LK.RoomEvent.DataReceived, (payload, participant, kind, topic) => {
+          if (topic !== "izgiv.turn") return;
+          try {
+            const msg = JSON.parse(new TextDecoder().decode(payload));
+            if (msg.utterance) appendMsg("user", msg.utterance, "<span>voice</span>");
+            if (msg.speech) appendMsg("agent", msg.speech, "<span>livekit · " + esc(d.voice || voice) + "</span>");
+            refreshState();
+          } catch {}
+        });
+        room.on(LK.RoomEvent.Disconnected, () => {
+          if (callActive) endVoiceCall();
+        });
+
+        await room.connect(d.url, d.token);
+        await room.localParticipant.setMicrophoneEnabled(true);
+        setVoiceUi("livekit · " + (d.voice || voice), true);
+        appendMsg("agent", "Connected to LiveKit room " + d.room + " (voice: " + (d.voice || voice) + ", preset: " + (d.preset || preset) + "). Start talking — queued background tasks keep running without blocking speech.", "<span>webrtc live</span>");
+      } catch (e) {
+        appendMsg("agent", "Voice call error: " + e.message, "");
+        await endVoiceCall();
+      }
+    }
+
+    function startContinuousSpeechLoop() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        appendMsg("agent", "Browser SpeechRecognition is unavailable in this browser — type below or use LiveKit on Render.", "");
+        return;
+      }
+      if (listening && recog) return;
+      recog = new SR();
+      recog.lang = "en-US";
+      recog.interimResults = false;
+      listening = true;
+      document.getElementById("micBtn").textContent = "Listening...";
+      recog.onresult = async (e) => {
+        const text = e.results[0][0].transcript;
+        document.getElementById("turnInput").value = text;
+        await sendTurn(text);
+      };
+      recog.onend = () => {
+        listening = false;
+        document.getElementById("micBtn").textContent = "Mic";
+        if (callActive && !lkRoom) {
+          setTimeout(() => { if (callActive) startContinuousSpeechLoop(); }, 350);
+        }
+      };
+      try { recog.start(); } catch {}
+    }
+
     function toggleMic() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
-        appendMsg("agent", "Browser speech recognition is unavailable here — type below or connect via LiveKit.", "");
+        appendMsg("agent", "Browser speech recognition is unavailable here — type below or click Start Voice Call.", "");
         return;
       }
       if (listening && recog) {
@@ -504,20 +760,7 @@ def render_dashboard_html():
       refreshState();
     }
 
-    async function connectLiveKit() {
-      const r = await fetch("./api/voice/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ room: "izgiv-live", preset: document.getElementById("presetSelect").value }),
-      });
-      const d = await r.json();
-      if (!d.configured) {
-        appendMsg("agent", "LiveKit is not configured yet. Set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, and start with --with-voice.", "");
-        return;
-      }
-      lkStatus = "Token minted for room " + d.room + " (" + d.url + ")";
-      appendMsg("agent", "LiveKit Room ready: " + d.url + " (room: " + d.room + "). Start voice/agent.py worker or deploy with WITH_VOICE=1 to stream full-duplex audio.", "<span>livekit token ready</span>");
-    }
+    // End of action handlers
 
     async function doLogout() {
       await fetch("./logout", { method: "POST" });

@@ -71,6 +71,22 @@ def session_metadata(meta):
     return {"preset": preset, "speaker": speaker}
 
 
+def session_voice(meta):
+    """Parse whitelisted Gemini Realtime voice from participant metadata."""
+    if not meta:
+        return prompts.DEFAULT_VOICE
+    try:
+        data = json.loads(meta) if isinstance(meta, str) else meta
+    except Exception:
+        return prompts.DEFAULT_VOICE
+    if not isinstance(data, dict):
+        return prompts.DEFAULT_VOICE
+    try:
+        return prompts.resolve_voice(data.get("voice", prompts.DEFAULT_VOICE))
+    except ValueError:
+        return prompts.DEFAULT_VOICE
+
+
 def preflight(cfg=None):
     """Everything that must be true before a voice worker accepts a room."""
     cfg = cfg or hconfig.load()
@@ -102,7 +118,7 @@ def run_transcript(cfg=None, utterances=None, preset=prompts.DEFAULT_PRESET,
         if t.needs_confirmation:
             pending = policy.PendingAction(t.needs_confirmation, t.pending_args)
         print("you>", line, file=out)
-        print("friday>", t.speech, file=out)
+        print("izgiv>", t.speech, file=out)
         if t.error:
             failures += 1
             print("        (error: %s)" % t.error, file=out)
@@ -208,6 +224,7 @@ async def entrypoint(ctx):  # pragma: no cover - requires livekit runtime
     # utterance and makes the limiter a no-op. Identity is bound into the access
     # token the server issued, so it cannot be rotated mid-session.
     limiter_key = str(getattr(participant, "identity", "") or conf["speaker"])[:96]
+    voice_name = session_voice(participant.metadata)
     pconf = bridge.session_config(cfg, preset_id=conf["preset"])
     store.log("voice.session", json.dumps({"speaker": conf["speaker"],
                                            "identity": limiter_key,
@@ -218,7 +235,7 @@ async def entrypoint(ctx):  # pragma: no cover - requires livekit runtime
     limiter = policy.RateLimiter(capacity=8, refill_per_s=0.5)
     state = {"pending": None, "session": None}  # type: dict
 
-    class Friday(Agent):
+    class IzgivVoiceAgent(Agent):
         def __init__(self):
             super().__init__(instructions=pconf["prompt"])
 
@@ -236,6 +253,17 @@ async def entrypoint(ctx):  # pragma: no cover - requires livekit runtime
                                                         res.pending_args)
             # the agent's own model must not answer on top of ours
             session = state["session"]
+            try:
+                pkt = json.dumps({
+                    "type": "turn",
+                    "utterance": text,
+                    "speech": res.speech,
+                    "provider": res.provider,
+                    "needs_confirmation": res.needs_confirmation,
+                }).encode("utf-8")
+                await ctx.room.local_participant.publish_data(pkt, reliable=True, topic="izgiv.turn")
+            except Exception:
+                pass
             if session is not None and res.speech:
                 try:
                     session.say(res.speech)
@@ -258,14 +286,14 @@ async def entrypoint(ctx):  # pragma: no cover - requires livekit runtime
         # turn detection, which is what emits the end-of-turn that runs our hook.
         turn_handling=TurnHandlingOptions(turn_detection="realtime_llm"),
         llm=google.beta.realtime.RealtimeModel(
-            voice="Aoede", temperature=0.8,
+            voice=voice_name, temperature=0.8,
             api_key=os.environ.get("GOOGLE_API_KEY") or None,
         ),
     )
     state["session"] = session
     await session.start(
         room=ctx.room,
-        agent=Friday(),
+        agent=IzgivVoiceAgent(),
     )
     await session.generate_reply(
         instructions="Greet the user in one sentence and say you are ready."

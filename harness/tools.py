@@ -342,3 +342,19 @@ def _list_tasks(cfg, status=""):
         summary = (r.get("result") or r.get("error") or "")[:180].replace("\n", " ")
         lines.append("#%s [%s] %s — %s" % (r["id"], r["status"], r["title"], summary or r["goal"][:80]))
     return "\n".join(lines)
+
+
+@tool("get_weather", "get current weather summary for a city",
+      {"city": ("str", True, "city name (e.g. Bengaluru, London)")})
+def _get_weather(cfg, city):
+    import urllib.parse
+    import urllib.request
+    clean = str(city or "").strip()[:80]
+    if not clean:
+        raise ValueError("city is required")
+    if cfg.get("MOCK") == "1":
+        return "weather (%s): Partly cloudy +24C (mock)" % clean
+    url = "https://wttr.in/%s?format=3" % urllib.parse.quote(clean)
+    req = urllib.request.Request(url, headers={"User-Agent": "izgiv-weather/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return r.read().decode("utf-8", "replace").strip()[:240]
